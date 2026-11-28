@@ -66,7 +66,11 @@ def dag():
                 "verification_assertions": {
                     "tier2_physical_invariants_PASS_TO_PASS": [invariant],
                     "tier3_scientific_targets_FAIL_TO_PASS": [
-                        {"metric": "Diffusivity", "tolerance_or_rule": "Within 5% of reference."},
+                        {
+                            "metric": "Diffusivity",
+                            "tolerance_or_rule": "Within 5% of reference.",
+                            "ground_truth_from_paper": "Paper example only.",
+                        },
                     ],
                     "tier1_syntax_and_convergence": [
                         {"deterministic_rule": "The JSON summary parses."},
@@ -148,6 +152,18 @@ def _bucket_totals(question):
     for check in question["scoring_checklist"]:
         totals[_scoring_bucket(check["id"])] += Decimal(str(check["weight"]))
     return totals
+
+
+def test_python_artifacts_without_cli_do_not_generate_empty_check(c4_dag):
+    c4_dag["commit_dag"][1]["expected_commit_artifacts"].remove("src/engine/cli.py")
+    questions, _ = exporter.build_questions(c4_dag)
+    question = next(q for q in questions if q["id"].endswith("_C4"))
+    check_ids = {check["id"] for check in question["scoring_checklist"]}
+    assert "pytest_python_files_compile_and_import" in check_ids
+    assert "pytest_workspace_unit_tests_or_cli_help" not in check_ids
+    assert _bucket_totals(question) == {
+        "foundation": Decimal("0.1500"), "tier2": Decimal("0.3500"), "tier3": Decimal("0.5000"),
+    }
 
 
 def test_c4_deterministic_verifiers(exported_c4):
@@ -411,7 +427,8 @@ def test_exported_yaml_scoring_and_tags(dag, tmp_path):
             assert [(ref["value"], ref["workspace_resolve"]) for ref in artifacts] == [
                 ("results/output.json", "recursive"), ("README", "root"),
             ]
-            assert judges == ["The cell remains charge neutral.", "Diffusivity. Within 5% of reference."]
+            assert judges == ["The cell remains charge neutral.", "Within 5% of reference."]
+            assert "Paper example" not in str(checks)
             assert (path.parent / "tests/test_dag_checks.py").is_file()
 
     before = {path: path.read_bytes() for path in tmp_path.glob("*/question.yaml")}

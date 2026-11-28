@@ -94,16 +94,6 @@ def _artifact_path(raw: str) -> str | None:
     return relative.as_posix()
 
 
-def _assertion_text(assertion: str | dict) -> str:
-    if isinstance(assertion, str):
-        return assertion.strip()
-    metric = assertion.get("metric")
-    label = f"{metric.rstrip('.')}." if metric else ""
-    rule = assertion.get("deterministic_rule") or assertion.get("tolerance_or_rule")
-    expected = assertion.get("ground_truth_from_paper")
-    return " ".join(part.strip() for part in (label, rule, expected) if part)
-
-
 def _assign_weights(checks: list[dict], debug: bool) -> None:
     budgets = {"foundation": 1500, "fix": 8500} if debug else {
         "foundation": 1500, "tier2": 3500, "tier3": 5000,
@@ -197,12 +187,7 @@ def _build_scoring(entry: dict, question_id: str, prompt: str, debug: bool):
                     "id": range_id, "criterion": f"[{priority}] Check the bounds for {keys} in {filename}.",
                     "verify": "text_file_numeric_range",
                 })
-            if converted:
-                if not remaining:
-                    continue
-                residual = "; ".join(remaining)
-                assertion = residual if isinstance(assertion, str) else {**assertion, "deterministic_rule": residual}
-            expected = _assertion_text(assertion)
+            expected = "; ".join(remaining) if converted else rule.strip()
             if not expected:
                 continue
             if ranges:

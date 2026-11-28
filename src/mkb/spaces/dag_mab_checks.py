@@ -142,7 +142,7 @@ def pytest_checks(paths, artifacts):
     if math_files:
         checks.append(("json_mathematical_consistency", "Reported JSON values satisfy applicable mathematical identities.",
                        math_files, False))
-    if cli_files or python_files:
+    if cli_files:
         checks.append(("workspace_unit_tests_or_cli_help", "Declared CLI modules load and any submitted workspace tests pass.",
                        cli_files, True))
     return checks
