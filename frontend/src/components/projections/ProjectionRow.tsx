@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { deleteProjection } from '../../api/projections'
 import type { Projection } from '../../types'
 import StatusBadge from '../StatusBadge'
+import DagExportButtons from './DagExportButtons'
 import { stringify } from './helpers'
 
 
@@ -77,6 +78,9 @@ export default function ProjectionRow({
 
       {expanded && (
         <div className="px-4 pb-4 pt-1 border-t border-slate-700 space-y-3">
+          {Array.isArray(proj.data?.commit_dag) && (
+            <DagExportButtons projectionIds={[proj.projection_id]} />
+          )}
           {proj.agent_notes && (
             <p className="text-xs text-slate-400 italic">{proj.agent_notes.slice(0, 300)}{proj.agent_notes.length > 300 ? '…' : ''}</p>
           )}

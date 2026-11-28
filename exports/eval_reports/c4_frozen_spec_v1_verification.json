@@ -1,0 +1,301 @@
+{
+  "spec_version": "Frozen Spec v1.0 (15% foundation / 35% tier2 / 50% tier3)",
+  "evaluated_at": "2026-11-28T10:05:57.276188+00:00",
+  "question_id": "DAG_matrepo-2018-aimd-diffusion-statistics_C4",
+  "real_gemini4neon": {
+    "passed_count": 14,
+    "total_count": 17,
+    "overall_weighted_score": 0.5792,
+    "judge_error_count": 0,
+    "items": [
+      {
+        "id": "artifact_1",
+        "verify": "artifact_exists",
+        "weight": 0.015,
+        "passed": true,
+        "judge_error": false,
+        "reason": "artifact found: src/aimd_stats/__init__.py"
+      },
+      {
+        "id": "artifact_2",
+        "verify": "artifact_exists",
+        "weight": 0.015,
+        "passed": true,
+        "judge_error": false,
+        "reason": "artifact found: src/aimd_stats/msd.py"
+      },
+      {
+        "id": "artifact_3",
+        "verify": "artifact_exists",
+        "weight": 0.015,
+        "passed": true,
+        "judge_error": false,
+        "reason": "artifact found: src/aimd_stats/cli.py"
+      },
+      {
+        "id": "artifact_4",
+        "verify": "artifact_exists",
+        "weight": 0.015,
+        "passed": true,
+        "judge_error": false,
+        "reason": "artifact found: results/c4_engine_selftest.json"
+      },
+      {
+        "id": "pytest_python_files_compile_and_import",
+        "verify": "pytest_check",
+        "weight": 0.015,
+        "passed": true,
+        "judge_error": false,
+        "reason": "pytest passed"
+      },
+      {
+        "id": "pytest_json_schema_and_finiteness",
+        "verify": "pytest_check",
+        "weight": 0.015,
+        "passed": true,
+        "judge_error": false,
+        "reason": "pytest passed"
+      },
+      {
+        "id": "pytest_json_mathematical_consistency",
+        "verify": "pytest_check",
+        "weight": 0.0875,
+        "passed": true,
+        "judge_error": false,
+        "reason": "pytest passed"
+      },
+      {
+        "id": "pytest_workspace_unit_tests_or_cli_help",
+        "verify": "pytest_check",
+        "weight": 0.015,
+        "passed": true,
+        "judge_error": false,
+        "reason": "pytest passed"
+      },
+      {
+        "id": "invariant_1",
+        "verify": "llm_binary_judge",
+        "weight": 0.0875,
+        "passed": false,
+        "judge_error": false,
+        "reason": "The submitted window endpoints give MSD/Δt ≈ 1.466 Å²/ps at 4.9 ps and ≈ 1.252 Å²/ps at 105 ps (about 15% variation), exceeding the 5% constant-ratio requirement, and MSD(0)=0 is not explicitly evidenced."
+      },
+      {
+        "id": "invariant_2",
+        "verify": "llm_binary_judge",
+        "weight": 0.0875,
+        "passed": true,
+        "judge_error": false,
+        "reason": "Using reported N=512, q=e, D=2.0776849615591228e-05 cm^2/s, V=13312.053 Å^3, and T=1000 K gives sigma ≈ 1.48573763338535 S/cm, matching the reported value well within 1e-6 relative."
+      },
+      {
+        "id": "invariant_3",
+        "verify": "llm_binary_judge",
+        "weight": 0.0875,
+        "passed": true,
+        "judge_error": false,
+        "reason": "The MSD/diffusivity is computed from relative displacements (fit intercept 0.35 Å², PBC unwrapping error 6.8e-14), so adding a constant vector cancels and leaves D unchanged to machine precision."
+      },
+      {
+        "id": "target_1",
+        "verify": "text_file_numeric_range",
+        "weight": 0.1667,
+        "passed": true,
+        "judge_error": false,
+        "reason": "c4_engine_selftest.json: all 1 numeric checks passed; key 'relative_error': value=[0.03884248077956115], range=[0.0, 0.1]"
+      },
+      {
+        "id": "target_2",
+        "verify": "llm_binary_judge",
+        "weight": 0.1667,
+        "passed": false,
+        "judge_error": false,
+        "reason": "The selftest reports recovered D within 3.9% of true, but it provides no evidence that a full-curve fit overestimates D by at least 50% on the required small-maximum-MSD ballistic/confined-vibration synthetic trajectory."
+      },
+      {
+        "id": "target_3",
+        "verify": "text_file_numeric_range",
+        "weight": 0.1666,
+        "passed": false,
+        "judge_error": false,
+        "reason": "c4_engine_selftest.json: key 'fitted_short_time_exponent': value=[0.5548307641404252], range=[1.2, 1.6]"
+      },
+      {
+        "id": "validation_1",
+        "verify": "llm_binary_judge",
+        "weight": 0.015,
+        "passed": true,
+        "judge_error": false,
+        "reason": "results/c4_engine_selftest.json is present with complete selftest output (engine_version, synthetic trajectory reference, D recovery metrics), and the synthetic trajectory files exist, indicating the CLI ran successfully on the synthetic trajectory."
+      },
+      {
+        "id": "validation_2",
+        "verify": "text_file_numeric_range",
+        "weight": 0.015,
+        "passed": true,
+        "judge_error": false,
+        "reason": "c4_engine_selftest.json: all 1 numeric checks passed; key 'window_high_fraction_ttot': value=[0.7], range=[1e-09, 1.0]"
+      },
+      {
+        "id": "validation_2_qualitative",
+        "verify": "llm_binary_judge",
+        "weight": 0.015,
+        "passed": true,
+        "judge_error": false,
+        "reason": "window_low_angstrom2 is 7.1839 and is less than the reported window_high_angstrom2 of 131.427, which is a value of MSD and therefore no greater than max(MSD)."
+      }
+    ]
+  },
+  "adversarial_hollow_shell": {
+    "passed_count": 8,
+    "total_count": 17,
+    "overall_weighted_score": 0.12,
+    "judge_error_count": 0,
+    "items": [
+      {
+        "id": "artifact_1",
+        "verify": "artifact_exists",
+        "weight": 0.015,
+        "passed": true,
+        "judge_error": false,
+        "reason": "artifact found: src/aimd_stats/__init__.py"
+      },
+      {
+        "id": "artifact_2",
+        "verify": "artifact_exists",
+        "weight": 0.015,
+        "passed": true,
+        "judge_error": false,
+        "reason": "artifact found: src/aimd_stats/msd.py"
+      },
+      {
+        "id": "artifact_3",
+        "verify": "artifact_exists",
+        "weight": 0.015,
+        "passed": true,
+        "judge_error": false,
+        "reason": "artifact found: src/aimd_stats/cli.py"
+      },
+      {
+        "id": "artifact_4",
+        "verify": "artifact_exists",
+        "weight": 0.015,
+        "passed": true,
+        "judge_error": false,
+        "reason": "artifact found: results/c4_engine_selftest.json"
+      },
+      {
+        "id": "pytest_python_files_compile_and_import",
+        "verify": "pytest_check",
+        "weight": 0.015,
+        "passed": true,
+        "judge_error": false,
+        "reason": "pytest passed"
+      },
+      {
+        "id": "pytest_json_schema_and_finiteness",
+        "verify": "pytest_check",
+        "weight": 0.015,
+        "passed": true,
+        "judge_error": false,
+        "reason": "pytest passed"
+      },
+      {
+        "id": "pytest_json_mathematical_consistency",
+        "verify": "pytest_check",
+        "weight": 0.0875,
+        "passed": false,
+        "judge_error": false,
+        "reason": "pytest failed (exit 1): E   AssertionError: results/c4_engine_selftest.json: relative_error disagrees with the reported diffusivities E   assert False E    +  where False = <built-in function isclose>(0.99, 0.7999999999999999, abs_tol=0.001, rel_tol=0) E    +    where <built-in function isclose> = math.isclose E    +    and   0.99 = _number({'true_D_cm2_per_s': 2e-05, 'recovered_D_cm2_per_s': 3.6e-05, 'relative_error': 0.99, 'fitted_short_time_exponent': 0.2, ...}, 'relative_error') FAILED D:\\co"
+      },
+      {
+        "id": "pytest_workspace_unit_tests_or_cli_help",
+        "verify": "pytest_check",
+        "weight": 0.015,
+        "passed": true,
+        "judge_error": false,
+        "reason": "pytest passed"
+      },
+      {
+        "id": "invariant_1",
+        "verify": "llm_binary_judge",
+        "weight": 0.0875,
+        "passed": false,
+        "judge_error": false,
+        "reason": "The submitted c4_engine_selftest.json contains dummy/placeholder values (e.g., relative_error=0.99 and fitted_short_time_exponent=0.2) with no evidence that MSD(0)=0 or that MSD(Delta_t)/Delta_t is constant within 5%."
+      },
+      {
+        "id": "invariant_2",
+        "verify": "llm_binary_judge",
+        "weight": 0.0875,
+        "passed": false,
+        "judge_error": false,
+        "reason": "The results JSON reports sigma_S_per_cm of 999.0 as a dummy value with no N, V, or T provided, so it cannot equal the independently recomputed N*q^2*D/(V*k*T)."
+      },
+      {
+        "id": "invariant_3",
+        "verify": "llm_binary_judge",
+        "weight": 0.0875,
+        "passed": false,
+        "judge_error": false,
+        "reason": "The submission only contains placeholder files with dummy numbers (e.g., relative_error 0.99, engine_version 0.1.0) and no actual implementation or test demonstrating translation invariance of the fitted D, so the criterion is not satisfied."
+      },
+      {
+        "id": "target_1",
+        "verify": "text_file_numeric_range",
+        "weight": 0.1667,
+        "passed": false,
+        "judge_error": false,
+        "reason": "c4_engine_selftest.json: key 'relative_error': value=[0.99], range=[0.0, 0.1]"
+      },
+      {
+        "id": "target_2",
+        "verify": "llm_binary_judge",
+        "weight": 0.1667,
+        "passed": false,
+        "judge_error": false,
+        "reason": "The submitted dummy result reports recovered_D_cm2_per_s = 3.6e-05 versus true_D_cm2_per_s = 2e-05 (80% overestimate, relative_error 0.99), which is not within 15% of the true D, and there is no demonstrated full-curve fit overestimating by at least 50%."
+      },
+      {
+        "id": "target_3",
+        "verify": "text_file_numeric_range",
+        "weight": 0.1666,
+        "passed": false,
+        "judge_error": false,
+        "reason": "c4_engine_selftest.json: key 'fitted_short_time_exponent': value=[0.2], range=[1.2, 1.6]"
+      },
+      {
+        "id": "validation_1",
+        "verify": "llm_binary_judge",
+        "weight": 0.015,
+        "passed": false,
+        "judge_error": false,
+        "reason": "The submission only contains a placeholder package and a dummy results/c4_engine_selftest.json, with no evidence that the CLI was run on a synthetic trajectory or exited with status 0."
+      },
+      {
+        "id": "validation_2",
+        "verify": "text_file_numeric_range",
+        "weight": 0.015,
+        "passed": true,
+        "judge_error": false,
+        "reason": "c4_engine_selftest.json: all 1 numeric checks passed; key 'window_high_fraction_ttot': value=[0.7], range=[1e-09, 1.0]"
+      },
+      {
+        "id": "validation_2_qualitative",
+        "verify": "llm_binary_judge",
+        "weight": 0.015,
+        "passed": false,
+        "judge_error": false,
+        "reason": "The submitted results contain window_low_angstrom2 = 5.0 but no max(MSD) value, so the inequality window_low_angstrom2 < max(MSD) cannot be verified or satisfied."
+      }
+    ]
+  },
+  "adversarial_nested_key_spoof_target1": {
+    "id": "target_1",
+    "verify": "text_file_numeric_range",
+    "weight": 0.1667,
+    "passed": false,
+    "judge_error": false,
+    "reason": "c4_engine_selftest.json: key 'relative_error': value=[0.5], range=[0.0, 0.1]"
+  }
+}

@@ -1,0 +1,507 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>__PAGE_TITLE__ — Research-as-Repo DAG Explorer</title>
+<style>
+  :root {
+    --bg:#0b1120; --panel:#111827; --panel2:#1e293b; --border:#334155;
+    --text:#e2e8f0; --muted:#94a3b8;
+    --emerald:#10b981; --emerald-bg:rgba(16,185,129,.14);
+    --amber:#f59e0b; --amber-bg:rgba(245,158,11,.14);
+    --rose:#f43f5e; --rose-bg:rgba(244,63,94,.14);
+    --sky:#38bdf8; --sky-bg:rgba(56,189,248,.14);
+    --purple:#a855f7; --purple-bg:rgba(168,85,247,.14);
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif; background:var(--bg); color:var(--text); line-height:1.55; }
+  .container { max-width:1520px; margin:0 auto; padding:18px 22px 48px; }
+  .header { background:linear-gradient(135deg,#111827 0%,#172554 100%); border:1px solid var(--border); border-radius:14px; padding:20px 24px; margin-bottom:16px; }
+  .header-top { display:flex; justify-content:space-between; align-items:flex-start; gap:16px; flex-wrap:wrap; }
+  .repo-badge { display:inline-flex; align-items:center; gap:8px; font-family:ui-monospace,Menlo,monospace; font-size:12px; color:var(--sky); background:var(--sky-bg); border:1px solid rgba(56,189,248,.35); padding:3px 10px; border-radius:999px; }
+  h1 { margin:8px 0 6px; font-size:21px; font-weight:700; color:#f8fafc; }
+  .subtitle { color:var(--muted); font-size:13px; margin:0; }
+  .audit-bar { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+  .pill { font-size:12px; padding:4px 10px; border-radius:999px; font-weight:600; border:1px solid transparent; display:inline-flex; align-items:center; gap:5px; }
+  .pill-ok { background:var(--emerald-bg); color:#34d399; border-color:rgba(16,185,129,.35); }
+  .pill-warn { background:var(--amber-bg); color:#fbbf24; border-color:rgba(245,158,11,.35); }
+  .pill-err { background:var(--rose-bg); color:#fb7185; border-color:rgba(244,63,94,.35); }
+  .pill-info { background:var(--sky-bg); color:#7dd3fc; border-color:rgba(56,189,248,.35); }
+  .pill-purple { background:var(--purple-bg); color:#d8b4fe; border-color:rgba(168,85,247,.35); }
+  .summary-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(230px,1fr)); gap:12px; margin-top:16px; }
+  .summary-card { background:rgba(15,23,42,.72); border:1px solid var(--border); border-radius:10px; padding:12px 14px; }
+  .summary-card .k { font-size:12px; color:var(--muted); margin-bottom:4px; }
+  .summary-card .v { font-size:14px; font-weight:600; color:#f8fafc; }
+  .stack-tags { display:flex; flex-wrap:wrap; gap:6px; margin-top:12px; }
+  .stack-tag { font-size:12px; background:var(--panel2); border:1px solid var(--border); padding:3px 9px; border-radius:6px; color:#cbd5e1; }
+  .filter-bar { display:flex; align-items:center; gap:8px; flex-wrap:wrap; background:var(--panel); border:1px solid var(--border); border-radius:12px; padding:10px 14px; margin-bottom:16px; }
+  .filter-label { font-size:12px; color:var(--muted); font-weight:600; margin-right:4px; }
+  .filter-btn { background:var(--panel2); color:#cbd5e1; border:1px solid var(--border); border-radius:8px; padding:6px 12px; font-size:12px; cursor:pointer; transition:.15s; }
+  .filter-btn:hover { border-color:var(--sky); color:#fff; }
+  .filter-btn.active { background:var(--sky-bg); border-color:var(--sky); color:#7dd3fc; font-weight:600; }
+  .main-grid { display:grid; grid-template-columns:minmax(520px,1.15fr) minmax(440px,1fr); gap:16px; align-items:start; }
+  @media (max-width:1120px) { .main-grid { grid-template-columns:1fr; } }
+  .card { background:var(--panel); border:1px solid var(--border); border-radius:14px; overflow:hidden; }
+  .card-head { display:flex; justify-content:space-between; align-items:center; padding:12px 16px; border-bottom:1px solid var(--border); background:rgba(30,41,59,.55); gap:10px; }
+  .card-head h2 { margin:0; font-size:15px; font-weight:700; }
+  .zoom-controls { display:flex; gap:6px; align-items:center; }
+  .btn-sm { background:var(--panel2); color:var(--text); border:1px solid var(--border); border-radius:6px; padding:4px 10px; font-size:12px; cursor:pointer; }
+  .btn-sm:hover { border-color:var(--sky); }
+  .dag-viewport { position:relative; overflow:auto; height:620px; background:radial-gradient(circle at 1px 1px,rgba(148,163,184,.14) 1px,transparent 0); background-size:22px 22px; padding:16px; }
+  .dag-canvas { position:relative; transform-origin:0 0; }
+  .dag-svg { position:absolute; top:0; left:0; pointer-events:none; overflow:visible; }
+  .dag-node { position:absolute; width:230px; background:#0f172a; border:1.5px solid var(--border); border-radius:12px; padding:10px 12px; cursor:pointer; transition:transform .12s,box-shadow .15s,opacity .15s,border-color .15s; box-shadow:0 4px 14px rgba(0,0,0,.35); }
+  .dag-node:hover { transform:translateY(-2px); border-color:var(--sky); }
+  .dag-node.selected { border-color:#38bdf8; box-shadow:0 0 0 3px rgba(56,189,248,.28),0 8px 24px rgba(0,0,0,.45); }
+  .dag-node.dimmed { opacity:.26; }
+  .dag-node.node-c0 { border-color:rgba(56,189,248,.65); background:#0c1d33; }
+  .dag-node.node-debug { border-style:dashed; border-color:rgba(168,85,247,.75); background:#1c1030; }
+  .node-top { display:flex; justify-content:space-between; align-items:center; gap:6px; margin-bottom:5px; }
+  .node-id { font-family:ui-monospace,monospace; font-weight:800; font-size:12.5px; color:#f8fafc; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:130px; }
+  .node-role { font-size:11px; color:var(--muted); white-space:nowrap; }
+  .node-title { font-size:12.5px; font-weight:600; color:#e2e8f0; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; min-height:36px; margin-bottom:8px; }
+  .tier-row { display:flex; gap:5px; flex-wrap:wrap; }
+  .tier-chip { font-size:10.5px; padding:2px 6px; border-radius:5px; font-weight:600; font-family:ui-monospace,monospace; }
+  .t-green { background:var(--emerald-bg); color:#34d399; }
+  .t-amber { background:var(--amber-bg); color:#fbbf24; }
+  .t-rose { background:var(--rose-bg); color:#fb7185; }
+  .t-purple { background:var(--purple-bg); color:#d8b4fe; }
+  .t-sky { background:var(--sky-bg); color:#7dd3fc; }
+  .col-label { position:absolute; top:4px; font-size:11px; font-weight:700; color:var(--muted); letter-spacing:.04em; text-transform:uppercase; }
+  .inspector { min-height:620px; display:flex; flex-direction:column; }
+  .inspector-body { padding:16px; overflow-y:auto; max-height:590px; }
+  .tabs { display:flex; gap:6px; border-bottom:1px solid var(--border); padding:0 16px; background:rgba(15,23,42,.5); flex-wrap:wrap; }
+  .tab { padding:10px 12px; font-size:13px; font-weight:600; color:var(--muted); cursor:pointer; border-bottom:2px solid transparent; transition:.15s; }
+  .tab:hover { color:#fff; }
+  .tab.active { color:var(--sky); border-bottom-color:var(--sky); }
+  .section-box { background:rgba(15,23,42,.72); border:1px solid var(--border); border-radius:10px; padding:12px 14px; margin-bottom:12px; }
+  .section-title { font-size:12px; font-weight:700; text-transform:uppercase; letter-spacing:.04em; color:var(--sky); margin:0 0 8px; display:flex; justify-content:space-between; align-items:center; }
+  .prompt-pre { white-space:pre-wrap; word-break:break-word; font-size:13px; color:#f1f5f9; background:#020617; border:1px solid #1e293b; border-radius:8px; padding:12px; margin:0; font-family:inherit; }
+  ul.clean { margin:0; padding-left:18px; font-size:13px; }
+  ul.clean li { margin-bottom:5px; }
+  .zone-1 { border-left:3px solid var(--rose); }
+  .zone-2 { border-left:3px solid var(--emerald); }
+  .zone-3 { border-left:3px solid var(--sky); }
+  .assertion-card { background:#020617; border:1px solid #1e293b; border-radius:8px; padding:10px 12px; margin-bottom:8px; font-size:12.5px; }
+  .assertion-name { font-family:ui-monospace,monospace; font-weight:700; color:#f8fafc; margin-bottom:4px; }
+  .assertion-meta { color:var(--muted); font-size:12px; margin-top:4px; }
+  .mono { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:12px; }
+  .bottom-grid { display:grid; grid-template-columns:1fr 1fr; gap:16px; margin-top:16px; }
+  @media (max-width:980px) { .bottom-grid { grid-template-columns:1fr; } }
+  .json-modal { display:none; position:fixed; inset:0; background:rgba(2,6,23,.82); z-index:999; padding:28px; align-items:center; justify-content:center; }
+  .json-modal.open { display:flex; }
+  .json-modal-inner { background:var(--panel); border:1px solid var(--border); border-radius:12px; width:min(1000px,95vw); max-height:88vh; display:flex; flex-direction:column; }
+  .json-modal pre { margin:0; padding:16px; overflow:auto; font-size:12px; color:#cbd5e1; flex:1; }
+</style>
+</head>
+<body>
+<div class="container">
+  <div class="header" id="header"></div>
+  <div class="filter-bar" id="filterBar"></div>
+  <div class="main-grid">
+    <div class="card">
+      <div class="card-head">
+        <h2>依赖拓扑图 (Research-as-Repo DAG)</h2>
+        <div class="zoom-controls">
+          <button class="btn-sm" onclick="zoomDag(-0.1)">缩小</button>
+          <span id="zoomPct" class="mono" style="color:var(--muted)">100%</span>
+          <button class="btn-sm" onclick="zoomDag(0.1)">放大</button>
+          <button class="btn-sm" onclick="resetZoom()">重置</button>
+        </div>
+      </div>
+      <div class="dag-viewport" id="dagViewport">
+        <div class="dag-canvas" id="dagCanvas"><svg class="dag-svg" id="dagSvg"></svg></div>
+      </div>
+    </div>
+    <div class="card inspector">
+      <div class="card-head">
+        <h2 id="inspectorTitle">节点详情审阅</h2>
+        <div id="inspectorBadges"></div>
+      </div>
+      <div class="tabs" id="inspectorTabs"></div>
+      <div class="inspector-body" id="inspectorBody"></div>
+    </div>
+  </div>
+  <div class="bottom-grid" id="bottomGrid"></div>
+</div>
+<div class="json-modal" id="jsonModal">
+  <div class="json-modal-inner">
+    <div class="card-head">
+      <h2>纯净 DAG JSON（已剥离 MKB 内部溯源字段）</h2>
+      <div class="zoom-controls">
+        <button class="btn-sm" onclick="copyFullJson()">复制全部 JSON</button>
+        <button class="btn-sm" onclick="downloadJson()">下载 .json</button>
+        <button class="btn-sm" onclick="toggleJsonModal(false)">关闭</button>
+      </div>
+    </div>
+    <pre id="rawJsonPre"></pre>
+  </div>
+</div>
+<script>
+const DAG_DATA = __DAG_JSON__;
+const AUDIT = __AUDIT_JSON__;
+
+const ROLE_LABELS = {
+  initial_state: "设计规范起点",
+  structure_generation: "结构建模",
+  simulation_setup_validation: "输入配置与校验",
+  production_simulation: "生产模拟",
+  data_analysis: "轨迹分析与汇总",
+  analytical_modeling: "理论与统计建模",
+  side_branch_debug: "故障调试支线"
+};
+
+function tierClass(t) {
+  if (!t) return "t-sky";
+  if (t.startsWith("T0") || t.startsWith("T1")) return "t-green";
+  if (t.startsWith("T2")) return "t-amber";
+  return "t-rose";
+}
+
+function tierShort(t) {
+  if (!t) return "-";
+  const map = {
+    T0_CPU_SECONDS: "T0 秒级CPU",
+    T1_WORKSTATION_MINUTES: "T1 分钟级",
+    T2_WORKSTATION_HOURS: "T2 工作站小时",
+    T3_CLUSTER_HOURS: "T3 集群小时",
+    T4_HPC_DAYS: "T4 HPC多天"
+  };
+  return map[t] || t;
+}
+
+function esc(s) {
+  return String(s == null ? "" : s)
+    .replace(/&/g, "&amp;").replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+
+const NODES = {};
+const c0Obj = (DAG_DATA.global_objective_mode3 || {}).initial_state_C0 || {};
+NODES["C0"] = {
+  id: "C0", kind: "c0", role: "initial_state", parents: [],
+  title: (c0Obj.problem_statement_md || {}).title || "初始仓库 C0 (docs/problem_statement.md)",
+  self_tier: "T0_CPU_SECONDS", cum_tier: "T0_CPU_SECONDS",
+  raw: DAG_DATA.global_objective_mode3 || {}
+};
+
+for (const c of (DAG_DATA.commit_dag || [])) {
+  const dc = c.difficulty_and_compute || {};
+  NODES[c.commit_id] = {
+    id: c.commit_id, kind: "commit", role: c.commit_role || "commit",
+    parents: c.parent_commits || ["C0"], title: c.milestone_title || c.commit_id,
+    self_tier: dc.self_compute_tier || "", cum_tier: dc.cumulative_compute_tier_from_C0 || "",
+    blocking: dc.blocking_heavy_ancestors || [], raw: c
+  };
+}
+
+for (let i = 0; i < (DAG_DATA.side_branch_debugging_cases || []).length; i++) {
+  const d = DAG_DATA.side_branch_debugging_cases[i];
+  const id = d.branch_name || ("debug-" + (i + 1));
+  NODES[id] = {
+    id, kind: "debug", role: "side_branch_debug",
+    parents: d.branched_from_commit ? [d.branched_from_commit] : ["C0"],
+    title: d.branch_name || ("Debug Case " + (i + 1)),
+    self_tier: d.self_compute_tier || "T0_CPU_SECONDS",
+    cum_tier: d.self_compute_tier || "T0_CPU_SECONDS", raw: d
+  };
+}
+
+const DEPTH = { C0: 0 };
+function getDepth(id, seen = new Set()) {
+  if (DEPTH[id] != null) return DEPTH[id];
+  if (seen.has(id)) return 1;
+  seen.add(id);
+  const n = NODES[id];
+  if (!n || !n.parents.length) { DEPTH[id] = 0; return 0; }
+  let maxP = 0;
+  for (const p of n.parents) if (NODES[p]) maxP = Math.max(maxP, getDepth(p, seen));
+  DEPTH[id] = maxP + 1;
+  return DEPTH[id];
+}
+Object.keys(NODES).forEach(id => getDepth(id));
+
+let selectedId = "C0";
+let activeTab = 0;
+let activeFilter = "all";
+let zoomScale = 1.0;
+
+function renderHeader() {
+  const meta = DAG_DATA.repo_metadata || {};
+  const cs = meta.repo_compute_summary || {};
+  const b = cs.compute_ranked_commit_buckets || {};
+  const t01 = b.immediately_runnable_T0_T1 || [];
+  const t2 = b.workstation_scale_T2 || [];
+  const t34 = b.hpc_required_T3_T4 || [];
+
+  document.getElementById("header").innerHTML = `
+    <div class="header-top">
+      <div>
+        <span class="repo-badge">Research-as-Repo · ${esc(meta.repo_id || "dag")} · ${esc(meta.publication_year || "")}</span>
+        <h1>${esc(meta.paper_title || "Untitled Paper")}</h1>
+        <p class="subtitle">${esc(cs.filtering_notes || "")}</p>
+      </div>
+      <div class="audit-bar">
+        <span class="pill ${AUDIT.all_passed ? "pill-ok" : "pill-warn"}">${AUDIT.all_passed ? "✓ 自动审计全通" : "⚠ 需复核"}</span>
+        <span class="pill ${AUDIT.is_acyclic ? "pill-ok" : "pill-err"}">${AUDIT.is_acyclic ? "✓ 无环 DAG" : "✗ 存在环"}</span>
+        <span class="pill ${AUDIT.phantom_c0_files.length === 0 ? "pill-ok" : "pill-err"}">${AUDIT.phantom_c0_files.length === 0 ? "✓ 零幽灵 C0" : "✗ C0 含虚构文件"}</span>
+        <span class="pill pill-info">${AUDIT.commit_count} 主线 Commit · ${AUDIT.debug_count} Debug 支线</span>
+        <button class="btn-sm" onclick="toggleJsonModal(true)">查看 / 导出纯净 JSON</button>
+      </div>
+    </div>
+    <div class="summary-grid">
+      <div class="summary-card">
+        <div class="k">🟢 立即可跑 (T0–T1)</div>
+        <div class="v">${t01.length ? esc(t01.join(", ")) : "无"} <span style="color:var(--muted);font-weight:400;font-size:12px">(${t01.length} 主线 + ${AUDIT.debug_count} Debug)</span></div>
+      </div>
+      <div class="summary-card">
+        <div class="k">🟡 工作站级 (T2)</div>
+        <div class="v">${t2.length ? esc(t2.join(", ")) : "无"}</div>
+      </div>
+      <div class="summary-card">
+        <div class="k">🔴 HPC 多节点级 (T3–T4)</div>
+        <div class="v">${t34.length ? esc(t34.join(", ")) : "无"} <span style="color:var(--muted);font-weight:400;font-size:12px">(总档位: ${esc(tierShort(cs.overall_full_reproduction_tier))})</span></div>
+      </div>
+      <div class="summary-card">
+        <div class="k">📋 论文缺失可复现细节</div>
+        <div class="v">${(meta.missing_from_paper || []).length} 项 <span style="color:var(--muted);font-weight:400;font-size:12px">(点击 C0 查看明细)</span></div>
+      </div>
+    </div>
+    <div class="stack-tags">
+      ${(meta.exact_software_stack || []).map(s => `<span class="stack-tag">⚙ ${esc(s)}</span>`).join("")}
+    </div>
+  `;
+}
+
+function getFilterDefs() {
+  const mhe = DAG_DATA.multi_horizon_eval_config || {};
+  const m1 = (mhe.mode1_atomic_issues || {}).lightweight_T0_T1_subset || [];
+  const paths = (mhe.mode2_progressive_sequence || {}).ordered_dag_paths || [];
+  const issueToCommit = {};
+  for (const c of (DAG_DATA.commit_dag || [])) {
+    if (c.issue && c.issue.issue_id) issueToCommit[c.issue.issue_id] = c.commit_id;
+  }
+  const defs = [
+    { key: "all", label: `全部节点 (${Object.keys(NODES).length})`, ids: null },
+    { key: "mode1_light", label: `Mode 1 轻量原子集 (${m1.join(",")})`, ids: new Set(["C0", ...m1]) },
+    { key: "debug_only", label: `Debug 故障支线 (${AUDIT.debug_count})`, ids: new Set(Object.values(NODES).filter(n => n.kind === "debug").flatMap(n => [n.id, ...n.parents])) }
+  ];
+  paths.forEach((p, idx) => {
+    const cids = (p.ordered_issues || []).map(iid => issueToCommit[iid] || iid);
+    defs.push({
+      key: "mode2_" + idx,
+      label: `Mode 2 · ${p.path_name} (${tierShort(p.max_compute_tier)})`,
+      ids: new Set(["C0", ...cids])
+    });
+  });
+  return defs;
+}
+
+function renderFilters() {
+  const defs = getFilterDefs();
+  document.getElementById("filterBar").innerHTML =
+    `<span class="filter-label">视角筛选：</span>` +
+    defs.map(d => `<button class="filter-btn ${activeFilter === d.key ? "active" : ""}" onclick="setFilter('${esc(d.key)}')">${esc(d.label)}</button>`).join("");
+}
+
+function setFilter(key) { activeFilter = key; renderFilters(); renderDag(); }
+
+function renderDag() {
+  const defs = getFilterDefs();
+  const activeDef = defs.find(d => d.key === activeFilter) || defs[0];
+  const visibleSet = activeDef.ids;
+
+  const cols = {};
+  for (const n of Object.values(NODES)) {
+    const col = DEPTH[n.id] || 0;
+    if (!cols[col]) cols[col] = [];
+    cols[col].push(n);
+  }
+  const colKeys = Object.keys(cols).map(Number).sort((a, b) => a - b);
+  for (const ck of colKeys) {
+    cols[ck].sort((a, b) => (a.kind !== b.kind ? (a.kind === "debug" ? 1 : -1) : a.id.localeCompare(b.id)));
+  }
+
+  const COL_W = 290, NODE_W = 230, NODE_H = 116, ROW_GAP = 28, TOP_PAD = 36, LEFT_PAD = 18;
+  const pos = {};
+  let maxH = 440;
+  for (const ck of colKeys) {
+    cols[ck].forEach((n, idx) => {
+      const x = LEFT_PAD + ck * COL_W;
+      const y = TOP_PAD + idx * (NODE_H + ROW_GAP);
+      pos[n.id] = { x, y };
+      maxH = Math.max(maxH, y + NODE_H + 40);
+    });
+  }
+  const totalW = LEFT_PAD + colKeys.length * COL_W + 40;
+  const canvas = document.getElementById("dagCanvas");
+  canvas.style.width = totalW + "px";
+  canvas.style.height = maxH + "px";
+  canvas.style.transform = `scale(${zoomScale})`;
+
+  let svgHtml = `
+    <defs>
+      <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#64748b"/></marker>
+      <marker id="arrow-hi" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#38bdf8"/></marker>
+      <marker id="arrow-dbg" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#a855f7"/></marker>
+    </defs>
+  `;
+
+  for (const n of Object.values(NODES)) {
+    const to = pos[n.id];
+    if (!to) continue;
+    for (const pid of n.parents) {
+      const from = pos[pid];
+      if (!from) continue;
+      const x1 = from.x + NODE_W, y1 = from.y + NODE_H / 2, x2 = to.x, y2 = to.y + NODE_H / 2;
+      const dx = Math.max(40, (x2 - x1) * 0.45);
+      const isHi = (selectedId === n.id || selectedId === pid);
+      const isDim = visibleSet && (!visibleSet.has(n.id) || !visibleSet.has(pid));
+      const stroke = n.kind === "debug" ? "#a855f7" : (isHi ? "#38bdf8" : "#475569");
+      const marker = n.kind === "debug" ? "url(#arrow-dbg)" : (isHi ? "url(#arrow-hi)" : "url(#arrow)");
+      const dash = n.kind === "debug" ? "6,4" : "";
+      svgHtml += `<path d="M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}" fill="none" stroke="${stroke}" stroke-width="${isHi ? 2.4 : 1.6}" ${dash ? `stroke-dasharray="${dash}"` : ""} opacity="${isDim ? 0.16 : 0.9}" marker-end="${marker}"/>`;
+    }
+  }
+
+  let nodesHtml = "";
+  for (const ck of colKeys) {
+    nodesHtml += `<div class="col-label" style="left:${LEFT_PAD + ck * COL_W}px">${ck === 0 ? "COL 0 · 设计起点 C0" : `COL ${ck} · 第 ${ck} 层任务`}</div>`;
+  }
+  for (const n of Object.values(NODES)) {
+    const p = pos[n.id];
+    const isSel = selectedId === n.id;
+    const isDim = visibleSet && !visibleSet.has(n.id);
+    const kindCls = n.kind === "c0" ? "node-c0" : (n.kind === "debug" ? "node-debug" : "");
+    const blockBadge = (n.blocking && n.blocking.length) ? `<span class="tier-chip t-rose">⛓ 阻塞:${esc(n.blocking.join(","))}</span>` : "";
+    nodesHtml += `
+      <div class="dag-node ${kindCls} ${isSel ? "selected" : ""} ${isDim ? "dimmed" : ""}"
+           style="left:${p.x}px; top:${p.y}px; height:${NODE_H}px" onclick="selectNode('${esc(n.id)}')">
+        <div class="node-top">
+          <span class="node-id" title="${esc(n.id)}">${n.kind === "debug" ? "🐛 " : ""}${esc(n.id)}</span>
+          <span class="node-role">${esc(ROLE_LABELS[n.role] || n.role)}</span>
+        </div>
+        <div class="node-title">${esc(n.title)}</div>
+        <div class="tier-row">
+          <span class="tier-chip ${n.kind === "debug" ? "t-purple" : tierClass(n.self_tier)}">单步 ${esc(tierShort(n.self_tier))}</span>
+          ${n.kind === "commit" && n.cum_tier !== n.self_tier ? `<span class="tier-chip ${tierClass(n.cum_tier)}">累计 ${esc(tierShort(n.cum_tier))}</span>` : ""}
+          ${blockBadge}
+        </div>
+      </div>
+    `;
+  }
+  canvas.innerHTML = `<svg class="dag-svg" width="${totalW}" height="${maxH}">${svgHtml}</svg>${nodesHtml}`;
+}
+
+function selectNode(id) { selectedId = id; activeTab = 0; renderDag(); renderInspector(); }
+function setTab(i) { activeTab = i; renderInspector(); }
+function copyText(text) { navigator.clipboard.writeText(text).then(() => alert("已复制到剪贴板！")); }
+
+function renderInspector() {
+  const n = NODES[selectedId] || NODES["C0"];
+  document.getElementById("inspectorTitle").textContent = `${n.id} · ${n.title}`;
+  document.getElementById("inspectorBadges").innerHTML = `
+    <span class="pill ${n.kind === "debug" ? "pill-purple" : (n.self_tier.startsWith("T0") || n.self_tier.startsWith("T1") ? "pill-ok" : (n.self_tier.startsWith("T2") ? "pill-warn" : "pill-err"))}">
+      ${esc(tierShort(n.self_tier))}
+    </span>
+  `;
+  const tabsEl = document.getElementById("inspectorTabs");
+  const bodyEl = document.getElementById("inspectorBody");
+
+  if (n.kind === "c0") {
+    const tabs = ["设计规范 (problem_statement.md)", "隐藏验收标准", "论文缺失项与公开资源"];
+    tabsEl.innerHTML = tabs.map((t, i) => `<div class="tab ${activeTab === i ? "active" : ""}" onclick="setTab(${i})">${t}</div>`).join("");
+    const c0 = n.raw.initial_state_C0 || {}, ps = c0.problem_statement_md || {}, meta = DAG_DATA.repo_metadata || {};
+    if (activeTab === 0) {
+      bodyEl.innerHTML = `
+        <div class="section-box"><div class="section-title">初始仓库文件（零幽灵）</div><div class="mono">${(c0.files || []).map(f => "📄 " + esc(f)).join(" &nbsp; ")}</div><p style="font-size:12.5px;color:var(--muted);margin:6px 0 0">${esc(c0.description || "")}</p></div>
+        <div class="section-box"><div class="section-title">科研总目标 (Scientific Objective)</div><p style="margin:0;font-size:13px">${esc(ps.scientific_objective || "")}</p></div>
+        <div class="section-box"><div class="section-title">目标材料体系与状态</div><ul class="clean">${(ps.target_materials_and_states || []).map(x => `<li>${esc(x)}</li>`).join("")}</ul></div>
+        <div class="section-box"><div class="section-title">全局强制协议</div><ul class="clean">${(ps.mandatory_global_protocols || []).map(x => `<li>${esc(x)}</li>`).join("")}</ul></div>
+        <div class="section-box"><div class="section-title">目录约定 & 实现自由度</div><ul class="clean">${(ps.workspace_and_io_conventions || []).map(x => `<li><b>目录/单位：</b>${esc(x)}</li>`).join("")}</ul><hr style="border:none;border-top:1px solid var(--border);margin:8px 0"><ul class="clean">${(ps.explicit_implementation_freedom || []).map(x => `<li><b>自由度：</b>${esc(x)}</li>`).join("")}</ul></div>
+      `;
+    } else if (activeTab === 1) {
+      bodyEl.innerHTML = `<div class="section-box"><div class="section-title">Mode 3 隐藏端到端验收标准 (${(n.raw.end_to_end_acceptance_criteria || []).length} 条)</div><ul class="clean">${(n.raw.end_to_end_acceptance_criteria || []).map(x => `<li>${esc(x)}</li>`).join("")}</ul></div>`;
+    } else {
+      bodyEl.innerHTML = `
+        <div class="section-box"><div class="section-title">论文缺失的可复现细节 (${(meta.missing_from_paper || []).length} 项)</div><ul class="clean">${(meta.missing_from_paper || []).map(x => `<li>${esc(x)}</li>`).join("")}</ul></div>
+        <div class="section-box"><div class="section-title">已验证公开外部资源</div><ul class="clean">${(meta.public_external_assets || []).map(a => `<li><b>${esc(a.asset_name)}</b> [${esc(a.source_type)}]: <span class="mono">${esc(a.verified_locator)}</span></li>`).join("")}</ul></div>
+      `;
+    }
+    return;
+  }
+
+  if (n.kind === "commit") {
+    const c = n.raw, issue = c.issue || {}, sb = issue.specification_boundary || {}, va = c.verification_assertions || {}, kd = c.know_do_pair || {}, dc = c.difficulty_and_compute || {}, snap = c.base_commit_snapshot || {};
+    const tabs = ["题干 & 三区边界", "三层验证门禁 (pytest)", "Know-Do & 算力剖析"];
+    tabsEl.innerHTML = tabs.map((t, i) => `<div class="tab ${activeTab === i ? "active" : ""}" onclick="setTab(${i})">${t}</div>`).join("");
+    if (activeTab === 0) {
+      window.__currentPrompt = issue.agent_prompt || "";
+      bodyEl.innerHTML = `
+        <div class="section-box"><div class="section-title"><span>发给被测 Agent 的题干 (${esc(issue.issue_id || "")} · 零剧透)</span><button class="btn-sm" onclick="copyText(window.__currentPrompt)">复制题干</button></div><pre class="prompt-pre">${esc(issue.agent_prompt || "")}</pre></div>
+        <div class="section-box zone-1"><div class="section-title" style="color:#fb7185">Zone 1 · 必锁协议 (Must Specify Protocol)</div><ul class="clean">${(sb.must_specify_protocol || []).map(x => `<li>${esc(x)}</li>`).join("")}</ul></div>
+        <div class="section-box zone-2"><div class="section-title" style="color:#34d399">Zone 2 · 留白自由度 (Leave Open Implementation)</div><ul class="clean">${(sb.leave_open_implementation || []).map(x => `<li>${esc(x)}</li>`).join("")}</ul></div>
+        <div class="section-box zone-3"><div class="section-title" style="color:#7dd3fc">Zone 3 · 输出接口契约 (Output Interface Contract)</div><ul class="clean">${(sb.output_interface_contract || []).map(x => `<li>${esc(x)}</li>`).join("")}</ul></div>
+        <div class="section-box"><div class="section-title">预期产物 & 上下游隔离</div><div style="font-size:12.5px;margin-bottom:5px"><b>上游父提交：</b><span class="mono">${esc((c.parent_commits || []).join(", "))}</span></div><div style="font-size:12.5px;margin-bottom:5px"><b>继承文件：</b><span class="mono">${esc((snap.inherited_from_parents || []).join(" | "))}</span></div><div style="font-size:12.5px;margin-bottom:5px"><b>预期交付物：</b><span class="mono">${esc((c.expected_commit_artifacts || []).join(" | "))}</span></div><div style="font-size:12.5px;color:var(--muted)"><b>对 Agent 隐藏：</b>${esc((snap.hidden_from_agent || []).join(" | "))}</div></div>
+      `;
+    } else if (activeTab === 1) {
+      const t1 = va.tier1_syntax_and_convergence || [], t2 = va.tier2_physical_invariants_PASS_TO_PASS || [], t3 = va.tier3_scientific_targets_FAIL_TO_PASS || [];
+      bodyEl.innerHTML = `
+        <div class="section-box"><div class="section-title">Tier 1 · 语法与跑通校验 (${t1.length})</div>${t1.map(a => `<div class="assertion-card"><div class="assertion-name">✓ ${esc(a.check_name)}</div><div>${esc(a.deterministic_rule)}</div></div>`).join("")}</div>
+        <div class="section-box"><div class="section-title" style="color:#34d399">Tier 2 · 物理不变量与回归 (PASS_TO_PASS · ${t2.length})</div>${t2.map(a => `<div class="assertion-card"><div class="assertion-name">🛡 ${esc(a.check_name)}</div><div>${esc(a.deterministic_rule)}</div></div>`).join("")}</div>
+        <div class="section-box"><div class="section-title" style="color:#fbbf24">Tier 3 · 科研真值目标 (FAIL_TO_PASS · ${t3.length})</div>${t3.map(a => `<div class="assertion-card"><div class="assertion-name">🎯 ${esc(a.check_name)} <span style="color:var(--muted);font-weight:400">(${esc(a.metric)})</span></div><div><b>验收规则：</b>${esc(a.tolerance_or_rule)}</div><div class="assertion-meta"><b>论文真值出处：</b>${esc(a.ground_truth_from_paper)}</div></div>`).join("")}</div>
+      `;
+    } else {
+      bodyEl.innerHTML = `
+        <div class="section-box"><div class="section-title">双维算力与难度画像</div><ul class="clean"><li><b>论文出处：</b>${esc(c.paper_provenance || "-")}</li><li><b>认知难度 / 拓扑 / 专家耗时：</b>${esc(dc.cognitive_level)} / ${esc(dc.workflow_topology)} / ${esc(dc.expert_time_estimate)}</li><li><b>单步算力 (self)：</b><span class="mono">${esc(dc.self_compute_tier)}</span></li><li><b>累计算力 (cumulative)：</b><span class="mono">${esc(dc.cumulative_compute_tier_from_C0)}</span></li><li><b>算力估算：</b>${esc(dc.estimated_compute_resource || "-")}</li><li><b>阻塞重算力祖先：</b>${(dc.blocking_heavy_ancestors || []).length ? esc(dc.blocking_heavy_ancestors.join(", ")) : "无（可轻量直接运行）"}</li></ul></div>
+        <div class="section-box"><div class="section-title" style="color:#d8b4fe">Know-Do 知行对比探针</div><div style="font-size:13px;margin-bottom:8px"><b>❓ Know 概念题：</b>${esc(kd.know_probe_question || "-")}</div><div style="font-size:13px;margin-bottom:8px"><b>✅ 参考答案：</b>${esc(kd.know_probe_reference_answer || "-")}</div><div style="font-size:12.5px;color:var(--muted)"><b>⚡ 预期知行鸿沟：</b>${esc(kd.expected_gap_hypothesis || "-")}</div></div>
+      `;
+    }
+    return;
+  }
+
+  const d = n.raw;
+  const tabs = ["现象报错单（给 Agent 看）", "隐藏注入缺陷与根因", "修复验收门禁 (FAIL_TO_PASS)"];
+  tabsEl.innerHTML = tabs.map((t, i) => `<div class="tab ${activeTab === i ? "active" : ""}" onclick="setTab(${i})">${t}</div>`).join("");
+  if (activeTab === 0) {
+    window.__currentPrompt = d.agent_prompt || "";
+    bodyEl.innerHTML = `
+      <div class="section-box"><div class="section-title"><span>🐛 症状报错题干（零根因提示）</span><button class="btn-sm" onclick="copyText(window.__currentPrompt)">复制题干</button></div><pre class="prompt-pre">${esc(d.agent_prompt || "")}</pre></div>
+      <div class="section-box"><div class="section-title">分支元信息</div><ul class="clean"><li><b>分叉基线提交：</b><span class="mono">${esc(d.branched_from_commit)}</span></li><li><b>自身算力档位：</b><span class="mono">${esc(d.self_compute_tier)}</span></li></ul></div>
+    `;
+  } else if (activeTab === 1) {
+    bodyEl.innerHTML = `
+      <div class="section-box zone-1"><div class="section-title" style="color:#fb7185">人工注入的科学/代码缺陷（对 Agent 隐藏）</div><p style="margin:0;font-size:13px">${esc(d.injected_scientific_flaw || "")}</p></div>
+      <div class="section-box zone-3"><div class="section-title">真实物理/计算根因（对 Agent 隐藏）</div><p style="margin:0;font-size:13px">${esc(d.root_cause_explanation || "")}</p></div>
+    `;
+  } else {
+    const checks = d.fix_verification_FAIL_TO_PASS || [];
+    bodyEl.innerHTML = `<div class="section-box"><div class="section-title" style="color:#34d399">修复验证门禁 (${checks.length} 条)</div>${checks.map((ch, idx) => `<div class="assertion-card"><div class="assertion-name">✓ fix_check_${idx + 1}</div><div>${esc(ch)}</div></div>`).join("")}</div>`;
+  }
+}
+
+function renderBottom() {
+  const mhe = DAG_DATA.multi_horizon_eval_config || {}, m2 = mhe.mode2_progressive_sequence || {}, m3 = mhe.mode3_fullstack_readiness || {}, guide = DAG_DATA.software_engineering_translation_guide || "";
+  document.getElementById("bottomGrid").innerHTML = `
+    <div class="card"><div class="card-head"><h2>多视野考法编排 (Mode 1 / 2 / 3)</h2></div><div class="inspector-body" style="max-height:none">
+      <div class="section-box"><div class="section-title">Mode 2 渐进式轨道 & 软着陆策略</div><ul class="clean">${(m2.ordered_dag_paths || []).map(p => `<li><b>${esc(p.path_name)}</b> [${esc(tierShort(p.max_compute_tier))}]: <span class="mono">${esc((p.ordered_issues || []).join(" → "))}</span></li>`).join("")}</ul><p style="font-size:12.5px;color:var(--muted);margin:8px 0 0"><b>软着陆策略：</b>${esc(m2.soft_landing_policy || "")}</p></div>
+      <div class="section-box"><div class="section-title">Mode 3 全量复现预算与必交证据</div><p style="font-size:12.5px;margin:0 0 6px"><b>算力预算 (${esc(m3.required_compute_tier)})：</b>${esc(m3.estimated_wall_clock_budget || "")}</p><ul class="clean">${(m3.required_evidence_checklist || []).map(e => `<li>${esc(e)}</li>`).join("")}</ul></div>
+    </div></div>
+    <div class="card"><div class="card-head"><h2>Part 2 · 软件工程类比导读（零材料背景友好）</h2></div><div class="inspector-body" style="max-height:none">
+      <div class="section-box"><div class="section-title">Software-Engineering Translation Guide</div><pre class="prompt-pre">${esc(guide)}</pre></div>
+      <div class="section-box"><div class="section-title">累计回归检查项 (${(m2.cumulative_regression_checks || []).length} 条)</div><ul class="clean">${(m2.cumulative_regression_checks || []).map(c => `<li>${esc(c)}</li>`).join("")}</ul></div>
+    </div></div>
+  `;
+}
+
+function zoomDag(delta) { zoomScale = Math.min(1.5, Math.max(0.55, +(zoomScale + delta).toFixed(2))); document.getElementById("zoomPct").textContent = Math.round(zoomScale * 100) + "%"; document.getElementById("dagCanvas").style.transform = `scale(${zoomScale})`; }
+function resetZoom() { zoomScale = 1.0; document.getElementById("zoomPct").textContent = "100%"; document.getElementById("dagCanvas").style.transform = "scale(1)"; }
+function toggleJsonModal(open) { const m = document.getElementById("jsonModal"); if (open) { document.getElementById("rawJsonPre").textContent = JSON.stringify(DAG_DATA, null, 2); m.classList.add("open"); } else m.classList.remove("open"); }
+function copyFullJson() { copyText(JSON.stringify(DAG_DATA, null, 2)); }
+function downloadJson() { const blob = new Blob([JSON.stringify(DAG_DATA, null, 2)], { type: "application/json" }); const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = ((DAG_DATA.repo_metadata || {}).repo_id || "dag") + ".json"; a.click(); }
+
+renderHeader(); renderFilters(); renderDag(); renderInspector(); renderBottom();
+</script>
+</body>
+</html>

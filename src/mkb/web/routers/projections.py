@@ -7,6 +7,8 @@ from fastapi import APIRouter, HTTPException
 from fastapi.responses import Response
 from pydantic import BaseModel
 
+from mkb.spaces.dag_mab import DEFAULT_MAX_TIER
+from mkb.web.dag_exports import DAG_FORMATS, export_dag_projections
 from mkb.web._helpers import _parse_uuid, require_service_result
 from mkb.web.dependencies import get_knowledge_base
 from mkb.web._models import ProjectionReviewRequest
@@ -17,6 +19,8 @@ router = APIRouter()
 class ProjectionBatchExportRequest(BaseModel):
     projection_ids: list[str]
     format: str = "yaml"
+    max_tier: str = DEFAULT_MAX_TIER
+    include_debug: bool = True
 
 
 @router.get("/api/projections")
@@ -54,16 +58,26 @@ def delete_projection(projection_id: str):
 
 
 @router.get("/api/projections/{projection_id}/export")
-def export_projection_endpoint(projection_id: str, format: str = "yaml"):
-    """Download a single projection as YAML or JSON.
+def export_projection_endpoint(
+    projection_id: str,
+    format: str = "yaml",
+    max_tier: str = DEFAULT_MAX_TIER,
+    include_debug: bool = True,
+):
+    """Download a single projection as YAML, JSON, DAG HTML, or MAB tasks.
 
     For qa_benchmark spaces this returns a ZIP containing all per-question
     YAML files; for other spaces, a single YAML/JSON file with the payload.
     """
     _parse_uuid(projection_id, "projection_id")
     fmt = (format or "yaml").strip().lower()
-    if fmt not in {"yaml", "json"}:
-        raise HTTPException(status_code=400, detail="format must be yaml or json")
+    if fmt not in {"yaml", "json"} | DAG_FORMATS:
+        raise HTTPException(status_code=400, detail="format must be yaml, json, dag_html, or dag_mab")
+
+    if fmt in DAG_FORMATS:
+        return export_dag_projections(
+            [projection_id], get_projection, fmt, max_tier=max_tier, include_debug=include_debug
+        )
 
     with tempfile.TemporaryDirectory() as tmp:
         out_dir = Path(tmp) / "export"
@@ -105,12 +119,17 @@ def export_projection_endpoint(projection_id: str, format: str = "yaml"):
 def export_projections_batch(body: ProjectionBatchExportRequest):
     """Export a batch of projections by ID as a ZIP archive (or single file if only one)."""
     fmt = (body.format or "yaml").strip().lower()
-    if fmt not in {"yaml", "json"}:
-        raise HTTPException(status_code=400, detail="format must be yaml or json")
+    if fmt not in {"yaml", "json"} | DAG_FORMATS:
+        raise HTTPException(status_code=400, detail="format must be yaml, json, dag_html, or dag_mab")
     if not body.projection_ids:
         raise HTTPException(status_code=400, detail="No projection IDs provided")
     for pid in body.projection_ids:
         _parse_uuid(pid, "projection_id")
+    if fmt in DAG_FORMATS:
+        return export_dag_projections(
+            body.projection_ids, get_projection, fmt,
+            max_tier=body.max_tier, include_debug=body.include_debug,
+        )
 
     with tempfile.TemporaryDirectory() as tmp:
         out_dir = Path(tmp) / "export"

@@ -6,6 +6,7 @@ import { listProjectGroups } from '../../api/projectGroups'
 import { deleteProjection, exportProjections, listProjections, reviewProjections } from '../../api/projections'
 import { listProjects } from '../../api/projects'
 import { getSpace, listSpaces } from '../../api/spaces'
+import DagExportButtons from '../../components/projections/DagExportButtons'
 import ProjectionRow from '../../components/projections/ProjectionRow'
 import SectionTable from '../../components/projections/SectionTable'
 import {
@@ -42,6 +43,7 @@ export default function ProjectionsPage() {
   const [batchDeleting, setBatchDeleting] = useState(false)
   const [groupBy, setGroupBy] = useState(false)
   const [isExporting, setIsExporting] = useState(false)
+  const [exportError, setExportError] = useState('')
 
   const toggleProjectionSelected = useCallback((id: string) => {
     setSelectedProjectionIds(prev => {
@@ -198,11 +200,12 @@ export default function ProjectionsPage() {
   const exportSelected = useCallback(async (format: 'yaml' | 'json') => {
     const ids = Array.from(selectedProjectionIds)
     if (ids.length === 0) return
+    setExportError('')
     setIsExporting(true)
     try {
       await exportProjections(ids, format)
     } catch (e) {
-      alert(`Export failed: ${e instanceof Error ? e.message : String(e)}`)
+      setExportError(`Export failed: ${e instanceof Error ? e.message : String(e)}`)
     } finally {
       setIsExporting(false)
     }
@@ -251,6 +254,9 @@ export default function ProjectionsPage() {
     () => userSpaces.find(space => space.space_id === selectedSpaceId)?.name ?? selectedSpaceId ?? 'space',
     [selectedSpaceId, userSpaces],
   )
+
+  const dagProjections = projections.filter(proj => Array.isArray(proj.data?.commit_dag))
+  const isDagSpace = selectedSpaceName === 'research_as_repo_dag' || dagProjections.length > 0
 
   const reviewSummary = useMemo(() => {
     if (reviewJobs.length === 0) return null
@@ -434,9 +440,19 @@ export default function ProjectionsPage() {
                   onClick={e => { if (!selectedSpaceId) e.preventDefault() }}
                   className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium border border-amber-600/40 text-amber-400 hover:bg-amber-900/20 transition-colors"
                   title="Download all projections for this space as a ZIP of JSON files"
-                >⬇ JSON (all)</a>
+                >? JSON (all)</a>
               </>
             )}
+            {isDagSpace && (
+              <DagExportButtons
+                key={selectedSpaceId}
+                projectionIds={dagProjections
+                  .filter(proj => !selectedProjectionIds.size || selectedProjectionIds.has(proj.projection_id))
+                  .map(proj => proj.projection_id)}
+                disabled={loading}
+              />
+            )}
+            {exportError && <span role="alert" className="text-xs text-red-300">{exportError}</span>}
           </div>
         </div>
       )}
