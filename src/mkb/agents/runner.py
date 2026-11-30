@@ -139,94 +139,139 @@ class AgentRunner:
         verbose: bool = False,
         progress_callback=None,
     ) -> RunResult:
-        initial_message = genai_types.Content(
+        result = RunResult()
+        text_parts_seen: list[str] = []
+        current_message = genai_types.Content(
             role="user",
             parts=[genai_types.Part(text=message)],
         )
-
-        result = RunResult()
-        text_parts_seen: list[str] = []
+        max_malformed_recoveries = 4
 
         try:
-            async for event in self.runner.run_async(
-                user_id=user_id,
-                session_id=session_id,
-                new_message=initial_message,
-                run_config=RunConfig(max_llm_calls=getattr(self, "max_llm_calls", 40)),
-            ):
-                if progress_callback and event.content and event.content.parts:
-                    for part in event.content.parts:
-                        if part.function_call:
-                            name = part.function_call.name or "tool"
-                            args = dict(part.function_call.args or {})
-                            progress_callback(
-                                {
-                                    "tool": name,
-                                    "label": name,
-                                    "message": f"Agent called {name}",
-                                    "stage": "tool_call",
-                                    "payload": args,
-                                }
-                            )
-                        elif getattr(part, "function_response", None):
-                            resp = part.function_response
-                            response_name = getattr(resp, "name", None) or "tool"
-                            payload = getattr(resp, "response", None)
-                            if isinstance(payload, dict):
-                                if payload.get("error"):
-                                    message = f"{response_name} error: {str(payload['error'])[:220]}"
-                                else:
-                                    message = f"{response_name} returned data"
-                            else:
-                                preview = str(payload)[:220] if payload is not None else "no data"
-                                message = f"{response_name} result: {preview}"
-                            progress_callback(
-                                {
-                                    "tool": response_name,
-                                    "label": response_name,
-                                    "message": message,
-                                    "stage": "tool_result",
-                                    "payload": (
-                                        payload
-                                        if isinstance(payload, (dict, list, str, int, float, bool)) or payload is None
-                                        else str(payload)
-                                    ),
-                                }
-                            )
-                        elif part.text:
-                            text = part.text.strip()
-                            if text:
-                                text_parts_seen.append(text)
+            for malformed_attempt in range(max_malformed_recoveries + 1):
+                saw_malformed_tool_call = False
+                malformed_error_detail = ""
+                async for event in self.runner.run_async(
+                    user_id=user_id,
+                    session_id=session_id,
+                    new_message=current_message,
+                    run_config=RunConfig(max_llm_calls=getattr(self, "max_llm_calls", 40)),
+                ):
+                    err_code = str(getattr(event, "error_code", "") or "")
+                    fin_reason = str(getattr(event, "finish_reason", "") or "")
+                    if "MALFORMED_FUNCTION_CALL" in err_code or "MALFORMED_FUNCTION_CALL" in fin_reason:
+                        saw_malformed_tool_call = True
+                        malformed_error_detail = str(
+                            getattr(event, "error_message", "") or err_code or fin_reason
+                        )
+                    if progress_callback and event.content and event.content.parts:
+                        for part in event.content.parts:
+                            if part.function_call:
+                                name = part.function_call.name or "tool"
+                                args = dict(part.function_call.args or {})
                                 progress_callback(
                                     {
-                                        "label": "agent",
-                                        "message": text[:1200],
-                                        "stage": "agent_text",
+                                        "tool": name,
+                                        "label": name,
+                                        "message": f"Agent called {name}",
+                                        "stage": "tool_call",
+                                        "payload": args,
                                     }
                                 )
-                if verbose or logger.isEnabledFor(logging.DEBUG):
-                    if event.content and event.content.parts:
-                        for part in event.content.parts:
-                            if part.text:
-                                logger.debug("Agent text: %s", part.text[:500])
-                            if part.function_call:
-                                logger.debug(
-                                    "Tool call: %s(%s)",
-                                    part.function_call.name,
-                                    list(part.function_call.args.keys()) if part.function_call.args else [],
-                                )
-                            if getattr(part, "function_response", None):
+                            elif getattr(part, "function_response", None):
                                 resp = part.function_response
-                                logger.debug(
-                                    "Tool result: %s -> %s",
-                                    getattr(resp, "name", "?"),
-                                    str(getattr(resp, "response", ""))[:500],
+                                response_name = getattr(resp, "name", None) or "tool"
+                                payload = getattr(resp, "response", None)
+                                if isinstance(payload, dict):
+                                    if payload.get("error"):
+                                        message = f"{response_name} error: {str(payload['error'])[:220]}"
+                                    else:
+                                        message = f"{response_name} returned data"
+                                else:
+                                    preview = str(payload)[:220] if payload is not None else "no data"
+                                    message = f"{response_name} result: {preview}"
+                                progress_callback(
+                                    {
+                                        "tool": response_name,
+                                        "label": response_name,
+                                        "message": message,
+                                        "stage": "tool_result",
+                                        "payload": (
+                                            payload
+                                            if isinstance(payload, (dict, list, str, int, float, bool)) or payload is None
+                                            else str(payload)
+                                        ),
+                                    }
                                 )
-                result.events_collected.append(event)
-                if event.is_final_response() and event.content and event.content.parts:
-                    result.final_text = "\n".join(
-                        p.text for p in event.content.parts if p.text
+                            elif part.text:
+                                text = part.text.strip()
+                                if text:
+                                    text_parts_seen.append(text)
+                                    progress_callback(
+                                        {
+                                            "label": "agent",
+                                            "message": text[:1200],
+                                            "stage": "agent_text",
+                                        }
+                                    )
+                    if verbose or logger.isEnabledFor(logging.DEBUG):
+                        if event.content and event.content.parts:
+                            for part in event.content.parts:
+                                if part.text:
+                                    logger.debug("Agent text: %s", part.text[:500])
+                                if part.function_call:
+                                    logger.debug(
+                                        "Tool call: %s(%s)",
+                                        part.function_call.name,
+                                        list(part.function_call.args.keys()) if part.function_call.args else [],
+                                    )
+                                if getattr(part, "function_response", None):
+                                    resp = part.function_response
+                                    logger.debug(
+                                        "Tool result: %s -> %s",
+                                        getattr(resp, "name", "?"),
+                                        str(getattr(resp, "response", ""))[:500],
+                                    )
+                    result.events_collected.append(event)
+                    if event.is_final_response() and event.content and event.content.parts:
+                        result.final_text = "\n".join(
+                            p.text for p in event.content.parts if p.text
+                        )
+
+                if saw_malformed_tool_call and malformed_attempt < max_malformed_recoveries:
+                    logger.warning(
+                        "Malformed tool call detected (%d/%d): %s — prompting agent to retry with valid compact JSON",
+                        malformed_attempt + 1,
+                        max_malformed_recoveries,
+                        malformed_error_detail[:200],
                     )
+                    if progress_callback:
+                        progress_callback(
+                            {
+                                "label": "retry",
+                                "stage": "retry",
+                                "message": (
+                                    f"Malformed tool call JSON ({malformed_attempt + 1}/{max_malformed_recoveries}); "
+                                    "asking agent to retry with compact valid JSON."
+                                ),
+                            }
+                        )
+                    current_message = genai_types.Content(
+                        role="user",
+                        parts=[
+                            genai_types.Part(
+                                text=(
+                                    "SYSTEM NOTICE: Your previous tool call was discarded because its JSON arguments "
+                                    f"could not be parsed ({malformed_error_detail[:180]}). "
+                                    "Do NOT stop yet. Retry that exact tool call now with strictly valid, compact JSON "
+                                    "(under 4,000 characters, NO raw backslashes or LaTeX escapes like \\Delta or \\sigma, "
+                                    "and ONE item per update_projection call), then finish all remaining items."
+                                )
+                            )
+                        ],
+                    )
+                    continue
+                break
 
             # Some providers stream text but do not consistently flag a final
             # response event. Fall back to the latest streamed text so the UI
