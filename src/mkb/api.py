@@ -67,25 +67,83 @@ from mkb.services.spaces import (
     get_space,
 )
 
-from mkb.services.projections import (
-    serialize_projection_payload,
-    project,
-    project_all,
-    get_projection,
-    delete_projection,
-    list_projections,
-    _serialize_projection_payload,
-    export_projection,
-    export_space_projections,
-)
+def _default_resources():
+    from mkb.services.compatibility_resources import default_resources
 
-from mkb.services.graphs import (
-    clear_knowledge_graphs,
-    extract_knowledge_graph,
-    get_knowledge_graph,
-    review_knowledge_graph,
-    get_graph_review_counts,
-)
+    return default_resources()
+
+
+def _with_db(kwargs: dict) -> dict:
+    out = dict(kwargs)
+    if out.get("database") is None:
+        db, _ = _default_resources()
+        out["database"] = db
+    return out
+
+
+def _with_db_and_store(kwargs: dict) -> dict:
+    out = dict(kwargs)
+    if out.get("database") is None or out.get("object_store") is None:
+        db, store = _default_resources()
+        out.setdefault("database", db)
+        out.setdefault("object_store", store)
+    return out
+
+
+def serialize_projection_payload(*args, **kwargs):
+    return _projections.serialize_projection_payload(*args, **_with_db(kwargs))
+
+
+def _serialize_projection_payload(*args, **kwargs):
+    return _projections._serialize_projection_payload(*args, **_with_db(kwargs))
+
+
+def project(*args, **kwargs):
+    return _projections.project(*args, **_with_db_and_store(kwargs))
+
+
+def project_all(*args, **kwargs):
+    return _projections.project_all(*args, **_with_db_and_store(kwargs))
+
+
+def get_projection(*args, **kwargs):
+    return _projections.get_projection(*args, **_with_db(kwargs))
+
+
+def delete_projection(*args, **kwargs):
+    return _projections.delete_projection(*args, **_with_db(kwargs))
+
+
+def list_projections(*args, **kwargs):
+    return _projections.list_projections(*args, **_with_db(kwargs))
+
+
+def export_projection(*args, **kwargs):
+    return _projections.export_projection(*args, **_with_db(kwargs))
+
+
+def export_space_projections(*args, **kwargs):
+    return _projections.export_space_projections(*args, **_with_db(kwargs))
+
+
+def clear_knowledge_graphs(*args, **kwargs):
+    return _graphs.clear_knowledge_graphs(*args, **_with_db(kwargs))
+
+
+def extract_knowledge_graph(*args, **kwargs):
+    return _graphs.extract_knowledge_graph(*args, **_with_db_and_store(kwargs))
+
+
+def get_knowledge_graph(*args, **kwargs):
+    return _graphs.get_knowledge_graph(*args, **_with_db(kwargs))
+
+
+def review_knowledge_graph(*args, **kwargs):
+    return _graphs.review_knowledge_graph(*args, **_with_db_and_store(kwargs))
+
+
+def get_graph_review_counts(*args, **kwargs):
+    return _graphs.get_graph_review_counts(*args, **_with_db(kwargs))
 
 from mkb.services.feedback import (
     list_feedback,

@@ -70,8 +70,15 @@ class PDFProcessor(TextualProcessor):
         return proc.process(data, filename)
 
     def _process_with_mineru(self, data: bytes, filename: str) -> ProcessingResult:
-        """Process using MinerU's local VLM backend."""
-        from mineru.cli.common import do_parse
+        """Process using MinerU's local VLM backend, falling back to PyMuPDF4LLM on CPU."""
+        try:
+            from mineru.cli.common import do_parse
+        except ImportError:
+            logger.info(
+                "Local mineru package not installed; falling back to PyMuPDF4LLM for %s",
+                filename,
+            )
+            return self._process_with_pymupdf(data, filename)
 
         stem = Path(filename).stem
 
@@ -127,5 +134,54 @@ class PDFProcessor(TextualProcessor):
                 "has_figures": "figure" in markdown_content.lower() or image_count > 0,
                 "image_files": image_count,
                 "table_files": table_count,
+            },
+        )
+
+    def _process_with_pymupdf(self, data: bytes, filename: str) -> ProcessingResult:
+        """Lightweight CPU fallback converting PDF to Markdown + images via PyMuPDF4LLM."""
+        import pymupdf4llm
+
+        stem = Path(filename).stem
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            tmp_root = Path(tmp_dir)
+            pdf_path = tmp_root / "input.pdf"
+            images_dir = tmp_root / "images"
+            images_dir.mkdir(parents=True, exist_ok=True)
+            pdf_path.write_bytes(data)
+
+            markdown_content = pymupdf4llm.to_markdown(
+                str(pdf_path),
+                write_images=True,
+                image_path=str(images_dir),
+            )
+            if not isinstance(markdown_content, str):
+                markdown_content = str(markdown_content)
+
+            # Normalize extracted image paths to relative "images/<name>" links
+            images_dir_posix = images_dir.as_posix()
+            images_dir_win = str(images_dir)
+            markdown_content = markdown_content.replace(images_dir_win + "\\", "images/")
+            markdown_content = markdown_content.replace(images_dir_posix + "/", "images/")
+
+            artifacts: dict[str, bytes] = {}
+            for img in sorted(images_dir.rglob("*")):
+                if img.is_file():
+                    rel = f"images/{img.relative_to(images_dir).as_posix()}"
+                    artifacts[rel] = img.read_bytes()
+
+        image_count = len(artifacts)
+        return ProcessingResult(
+            processing_type=self.get_processing_type(),
+            output_format="md",
+            content=markdown_content.encode("utf-8"),
+            artifacts=artifacts,
+            primary_relpath=f"{stem}.md",
+            conversion_metadata={
+                "method": "pymupdf4llm",
+                "has_tables": "|" in markdown_content and "---" in markdown_content,
+                "has_figures": image_count > 0,
+                "image_files": image_count,
+                "table_files": 0,
             },
         )

@@ -14,6 +14,7 @@ from mkb.services.project_names import (
     create_unique_project_dir as _create_unique_project_dir,
     next_available_path,
     normalize_project_name as _normalize_project_name,
+    win_long_path,
 )
 from mkb.web._helpers import _safe_child
 
@@ -74,9 +75,10 @@ def write_stream_bounded(
     max_bytes: int,
     total_remaining: int | None = None,
 ) -> int:
-    target.parent.mkdir(parents=True, exist_ok=True)
+    fs_target = win_long_path(target)
+    fs_target.parent.mkdir(parents=True, exist_ok=True)
     try:
-        with target.open("wb") as output:
+        with fs_target.open("wb") as output:
             return copy_stream_bounded(
                 source,
                 output,
@@ -84,12 +86,13 @@ def write_stream_bounded(
                 total_remaining=total_remaining,
             )
     except Exception:
-        target.unlink(missing_ok=True)
+        fs_target.unlink(missing_ok=True)
         raise
 
 
 def directory_usage(root: Path) -> tuple[int, int]:
-    files = [path for path in root.rglob("*") if path.is_file()] if root.is_dir() else []
+    fs_root = win_long_path(root, force=True)
+    files = [path for path in fs_root.rglob("*") if path.is_file()] if fs_root.is_dir() else []
     return len(files), sum(path.stat().st_size for path in files)
 
 
@@ -227,12 +230,13 @@ def safe_extract_archive(archive_path: Path, dest_dir: Path) -> int:
                 except ValueError:
                     continue
                 target = next_available_path(target)
-                target.parent.mkdir(parents=True, exist_ok=True)
+                fs_target = win_long_path(target)
+                fs_target.parent.mkdir(parents=True, exist_ok=True)
                 try:
-                    with zf.open(member) as src, target.open("wb") as out:
+                    with zf.open(member) as src, fs_target.open("wb") as out:
                         copy_stream_bounded(src, out, max_bytes=max_member_bytes)
                 except Exception:
-                    target.unlink(missing_ok=True)
+                    fs_target.unlink(missing_ok=True)
                     raise
         return count
 
@@ -270,12 +274,13 @@ def safe_extract_archive(archive_path: Path, dest_dir: Path) -> int:
             if src is None:
                 continue
             target = next_available_path(target)
-            target.parent.mkdir(parents=True, exist_ok=True)
+            fs_target = win_long_path(target)
+            fs_target.parent.mkdir(parents=True, exist_ok=True)
             try:
-                with target.open("wb") as out:
+                with fs_target.open("wb") as out:
                     copy_stream_bounded(src, out, max_bytes=max_member_bytes)
             except Exception:
-                target.unlink(missing_ok=True)
+                fs_target.unlink(missing_ok=True)
                 raise
     if expanded / max(archive_path.stat().st_size, 1) > max_ratio:
         shutil.rmtree(dest_dir, ignore_errors=True)
@@ -292,8 +297,10 @@ def expand_temp_dir(
     failed: list[dict[str, Any]] = []
     total_expanded = 0
 
-    if not temp_root.is_dir():
+    fs_temp_root = win_long_path(temp_root, force=True)
+    if not fs_temp_root.is_dir():
         return {"files": [], "extracted": extracted, "failed": failed}
+    temp_root = fs_temp_root
 
     from mkb.config import settings
 
@@ -383,13 +390,15 @@ def run_upload_ingest(
 
             for file_info in project.files:
                 src = _safe_child(temp_root, file_info.uploadPath)
-                if not src.is_file():
+                fs_src = win_long_path(src)
+                if not fs_src.is_file():
                     continue
                 rel_full = _safe_child(upload_dir, file_info.relativePath)
                 dest = upload_dir / rel_full.relative_to(upload_dir.resolve())
-                dest.parent.mkdir(parents=True, exist_ok=True)
                 dest = next_available_path(dest)
-                shutil.move(str(src), str(dest))
+                fs_dest = win_long_path(dest)
+                fs_dest.parent.mkdir(parents=True, exist_ok=True)
+                shutil.move(str(fs_src), str(fs_dest))
 
             emit(f"Ingesting {upload_dir.name}")
             result = api_module.ingest(
@@ -403,12 +412,13 @@ def run_upload_ingest(
             total_dupes += int(result.get("duplicates", 0) or 0)
             if result.get("project_reused"):
                 reused += 1
-                shutil.rmtree(upload_dir, ignore_errors=True)
+                shutil.rmtree(win_long_path(upload_dir, force=True), ignore_errors=True)
             else:
                 created.append(upload_dir.name)
     finally:
-        if temp_root.is_dir():
-            shutil.rmtree(temp_root, ignore_errors=True)
+        fs_temp = win_long_path(temp_root, force=True)
+        if fs_temp.is_dir():
+            shutil.rmtree(fs_temp, ignore_errors=True)
 
     return {
         "status": "completed",

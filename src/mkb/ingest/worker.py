@@ -18,6 +18,7 @@ from sqlalchemy import func
 
 from mkb.db.models import Asset, ProcessingStatus, ProjectAsset, ResearchProject
 from mkb.ports import Database, ObjectStore
+from mkb.services.project_names import win_long_path
 
 logger = logging.getLogger(__name__)
 CHUNK_SIZE = 8 * 1024 * 1024  # 8 MiB
@@ -33,14 +34,16 @@ class FileFingerprint:
 
 def sha256_file(path: Path) -> str:
     h = hashlib.sha256()
-    with open(path, "rb") as f:
+    with open(win_long_path(path), "rb") as f:
         while chunk := f.read(CHUNK_SIZE):
             h.update(chunk)
     return h.hexdigest()
 
 
 def detect_mime(path: Path) -> str:
-    return magic.from_file(str(path), mime=True)
+    with open(win_long_path(path), "rb") as f:
+        head = f.read(8192)
+    return magic.from_buffer(head, mime=True)
 
 
 def _fingerprint_files(paths: Iterable[Path]) -> list[FileFingerprint]:
@@ -49,7 +52,7 @@ def _fingerprint_files(paths: Iterable[Path]) -> list[FileFingerprint]:
         FileFingerprint(
             path=path,
             sha256=sha256_file(path),
-            size_bytes=path.stat().st_size,
+            size_bytes=win_long_path(path).stat().st_size,
         )
         for path in paths
     ]
@@ -87,7 +90,7 @@ def _ingest_file(
         return existing, False
 
     mime = detect_mime(path)
-    data = path.read_bytes()
+    data = win_long_path(path).read_bytes()
 
     bucket = raw_bucket
     s3_key = f"{file_hash[:2]}/{file_hash[2:4]}/{file_hash}"
@@ -125,7 +128,7 @@ def _link_project(session, project_id: uuid.UUID, asset_id: uuid.UUID) -> None:
 
 def _scan_files(directory: Path) -> list[Path]:
     """List all files in a directory recursively, sorted."""
-    return sorted(p for p in directory.rglob("*") if p.is_file())
+    return sorted(p for p in win_long_path(directory, force=True).rglob("*") if p.is_file())
 
 
 def _find_containing_project(

@@ -193,7 +193,7 @@ def upload_file(
         upload_impl.validate_upload_path(upload_path)
         dest = _safe_child(base, upload_path)
         file_count, used_bytes = upload_impl.directory_usage(base)
-        if dest.exists():
+        if upload_impl.win_long_path(dest).exists():
             raise upload_impl.UploadBudgetExceeded("Duplicate upload path")
         if file_count >= settings.upload_max_files:
             raise upload_impl.UploadBudgetExceeded("Upload session contains too many files")

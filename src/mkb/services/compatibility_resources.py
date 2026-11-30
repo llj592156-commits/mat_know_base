@@ -61,3 +61,8 @@ def asset_operations() -> AssetOperations:
         object_store,
         processed_bucket=settings.s3_bucket_processed,
     )
+
+@lru_cache(maxsize=1)
+def default_resources():
+    """Return a cached (database, object_store) pair for legacy mkb.api wrappers."""
+    return _resources()
