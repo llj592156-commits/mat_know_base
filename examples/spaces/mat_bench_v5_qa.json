@@ -1,0 +1,72 @@
+{
+  "name": "mat_bench_v5_qa",
+  "domain": "materials science",
+  "purpose": "qa_benchmark",
+  "description": "MATTER v5 agent-task benchmark schema aligned 1:1 with mat_agent_bench (QuestionItem v5). Extracts self-contained, machine-verifiable materials science tasks from papers and supplementary data, exportable directly into mat_agent_bench/question_bank/<id>/question.yaml.",
+  "system_prompt": "You are an expert materials science benchmark author designing MATTER v5 agent evaluation tasks. Extract 1 to 4 high-signal, completely self-contained, executable tasks grounded in concrete equations, simulation protocols, parameters, or quantitative results from the source paper. Prefer tasks that can be graded deterministically (artifact_exists, text_file_numeric_range on JSON/INCAR/INPUT/CSV, text_file_contains_all, text_file_regex, numerical_range, struct_file_*) so the benchmark runs reliably with or without an LLM judge. Every numerical input or table needed to solve the task MUST either be embedded directly inside human_prompt_seed (leaving data_files: []) or refer to an actual file present in the project.",
+  "extraction_schema": {
+    "questions": {
+      "type": "list",
+      "description": "Self-contained MATTER v5 benchmark tasks. Each item maps 1:1 to mat_agent_bench/question_bank/<id>/question.yaml. Items MUST be completely isolated from each other (never reference another question). Keep the list focused and high-signal (typically 1-4 tasks per paper; return [] if the paper lacks concrete verifiable tasks).",
+      "item_schema": {
+        "id": {
+          "type": "string",
+          "required": true,
+          "description": "Globally unique task ID formatted as <PREFIX>_<topic>_<NNN>_<YYYYMMDD>. Use standard prefixes: IG (input generation), SC (structure construction), WO (workflow orchestration), BP (batch processing), SA (scientific analysis), DF (data fitting), MCH (material characterization), DD (data diagnosis), EC (execution contract), SIM (simulation analysis), E2E (end-to-end research). Example: SA_aimd_variance_001_20261126."
+        },
+        "task_type": {
+          "type": "string",
+          "required": true,
+          "description": "Strictly ONE of the 6 MATTER v5 task types: simulation | material_characterization | materials_design_and_discovery | search_and_interpretation | synthesis_and_experiment_design | end_to_end_research."
+        },
+        "capabilities": {
+          "type": "list",
+          "item_type": "string",
+          "required": true,
+          "description": "Non-empty list (1-3 items) chosen strictly from the 6 MATTER v5 capabilities: scientific_reasoning | tool_utilization | workflow_orchestration | data_handling | structure_manipulation | scientific_grounding."
+        },
+        "domain": {
+          "type": "string",
+          "required": true,
+          "description": "Strictly ONE of the 6 MATTER v5 material domains: battery | catalysis | polymer | alloy | semiconductor | agnostic. (Put simulation codes like eng_vasp / eng_abacus / eng_lammps in tags, NOT in domain.)"
+        },
+        "difficulty": {
+          "type": "string",
+          "required": true,
+          "description": "Strictly ONE of: easy | medium | hard."
+        },
+        "intent": {
+          "type": "string",
+          "required": true,
+          "description": "One- or two-sentence English summary of what the agent must accomplish (for human reviewers, not shown to the agent)."
+        },
+        "human_prompt_seed": {
+          "type": "string",
+          "required": true,
+          "description": "Complete, verbatim, self-contained task prompt handed directly to the tested agent. Must clearly specify: (1) scientific context and ALL concrete numerical inputs/parameters/formulas needed (do NOT assume the agent can read the original paper), (2) exact deliverable filename(s) to write in the workspace (e.g. `results.json`, `INCAR`, `run.in`), and (3) exact JSON keys / units / rounding precision expected. Never leak the final reference answer."
+        },
+        "tags": {
+          "type": "list",
+          "item_type": "string",
+          "required": false,
+          "description": "Optional list of unique lowercase canonical tags from MATTER v5 vocabulary, e.g. eng_vasp, eng_abacus, eng_lammps, eng_gpumd, phy_md, phy_electronic, phy_defect, phy_eos, chem_electrolyte, chem_her, chem_co2rr, mat_oxide, mat_perovskite, mat_alloy, mat_semiconductor, struct_build, struct_surface, wf_inputs, wf_postprocess, wf_batch, char_xrd, log_diagnosis. MUST NOT repeat any value already in capabilities or domain."
+        },
+        "data_files": {
+          "type": "list",
+          "required": false,
+          "description": "Input data files placed in the task directory. Each entry: {key, path, oss_url, description}. Leave as [] whenever all necessary inputs are provided inline in human_prompt_seed (strongly preferred unless real raw files exist)."
+        },
+        "reference_answers": {
+          "type": "list",
+          "required": true,
+          "description": "Machine-verifiable ground-truth entries. Each item is {key, value} (plus optional tolerance, unit). Every non-LLM scoring_checklist[i].id MUST have a matching reference_answers entry with the exact same `key`. Supported `value` shapes by verifier: (1) artifact_exists: bare filename string e.g. 'results.json'; (2) text_file_numeric_range (works on JSON, INCAR/INPUT, CSV): {filename: 'results.json', checks: [{key: 'rel_std', min: 0.14, max: 0.18}]}; (3) text_file_contains_all: {filename: 'INCAR', tokens: ['ISPIN = 2', 'ENCUT = 520'], flags: 'i'}; (4) text_file_regex: {filename: 'INCAR', pattern: '^\\\\s*NSW\\\\s*=\\\\s*\\\\d+', flags: 'im'}; (5) numerical_range (checked against final text answer): numeric value with sibling `tolerance` and optional `unit`; (6) contains_all (checked against final text answer): list of required strings."
+        },
+        "scoring_checklist": {
+          "type": "list",
+          "required": true,
+          "description": "Non-empty list of binary pass/fail grading criteria. Each item: {id: string (matches reference_answers.key), criterion: string (clear rubric, e.g. '[Must] ...'), verify: string (prefer deterministic: artifact_exists | text_file_numeric_range | text_file_contains_all | text_file_regex | numerical_range | contains_all | struct_file_parsable | struct_file_atom_count | struct_file_formula; use llm_binary_judge only when qualitative reasoning cannot be checked programmatically), capability: string (one of the 6 MATTER v5 capabilities), weight: number (penalty deducted from 1.0 on failure; e.g. 0.25-0.5 per criterion)}."
+        }
+      }
+    }
+  }
+}

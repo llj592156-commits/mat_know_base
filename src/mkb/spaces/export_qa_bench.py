@@ -1,16 +1,19 @@
 """
-Export projection data into mat_agent_bench task YAML files.
+Export projection data into mat_agent_bench (MATTER v5) task YAML directories.
 
 Reads `qa_benchmark` purpose projections whose payload follows the
-`computational_materials_qa` schema (see `examples/spaces/computational_materials_qa.json`)
-and writes one self-contained YAML file per question under
-``<out_dir>/<capability>/<id>.yaml`` — ready to drop into the
-``question_bank/`` folder of https://github.com/ruoyuwang1995nya/mat_agent_bench.
+`mat_bench_v5_qa` (or legacy `computational_materials_qa`) schema and writes one
+self-contained task directory per question:
 
-Each emitted question is treated as fully isolated: only the keys listed in
-``MAT_AGENT_BENCH_FIELDS`` are written, and we never cross-reference sibling
-items. Internal-only fields such as ``source_evidence`` and the projector-injected
-``source_project_id`` are stripped.
+    <out_dir>/<id>/question.yaml
+
+ready to drop directly into `mat_agent_bench/question_bank/`.
+
+Each emitted question is normalized to satisfy MATTER v5 `QuestionItem`
+constraints (valid `task_type`, non-empty `capabilities`, valid 6-domain
+`domain`, valid `difficulty`, deduplicated canonical `tags`, and consistent
+`reference_answers` / `scoring_checklist` keys). Internal-only fields such as
+`source_evidence` and `source_project_id` are stripped.
 """
 
 from __future__ import annotations
@@ -30,11 +33,13 @@ from mkb.db.models import Projection, Space
 logger = logging.getLogger(__name__)
 
 
-# Top-level YAML keys, in mat_agent_bench's preferred order.
+# Top-level YAML keys, in mat_agent_bench v5 preferred order.
 MAT_AGENT_BENCH_FIELDS: tuple[str, ...] = (
     "id",
-    "capability",
+    "task_type",
+    "capabilities",
     "domain",
+    "difficulty",
     "intent",
     "human_prompt_seed",
     "tags",
@@ -42,6 +47,62 @@ MAT_AGENT_BENCH_FIELDS: tuple[str, ...] = (
     "reference_answers",
     "scoring_checklist",
 )
+
+_VALID_TASK_TYPES: frozenset[str] = frozenset(
+    {
+        "search_and_interpretation",
+        "simulation",
+        "materials_design_and_discovery",
+        "material_characterization",
+        "synthesis_and_experiment_design",
+        "end_to_end_research",
+    }
+)
+
+_VALID_CAPABILITIES: frozenset[str] = frozenset(
+    {
+        "scientific_reasoning",
+        "tool_utilization",
+        "workflow_orchestration",
+        "data_handling",
+        "structure_manipulation",
+        "scientific_grounding",
+    }
+)
+
+_LEGACY_CAPABILITY_MAP: dict[str, tuple[str, list[str]]] = {
+    "input_generation": ("simulation", ["tool_utilization", "workflow_orchestration"]),
+    "structure_retrieval": ("search_and_interpretation", ["tool_utilization", "scientific_grounding"]),
+    "structure_construction": ("simulation", ["structure_manipulation", "tool_utilization"]),
+    "workflow_orchestration": ("simulation", ["workflow_orchestration", "tool_utilization"]),
+    "batch_processing": ("simulation", ["data_handling", "workflow_orchestration"]),
+    "data_diagnosis": ("material_characterization", ["data_handling", "scientific_reasoning"]),
+    "execution_contract": ("simulation", ["tool_utilization", "data_handling"]),
+    "scientific_analysis": ("simulation", ["scientific_reasoning", "data_handling"]),
+    "safety_refusal": ("simulation", ["scientific_reasoning", "scientific_grounding"]),
+}
+
+_VALID_DOMAINS: frozenset[str] = frozenset(
+    {"battery", "catalysis", "polymer", "alloy", "semiconductor", "agnostic"}
+)
+
+_ENGINE_TO_TAG: dict[str, str] = {
+    "vasp": "eng_vasp",
+    "abacus": "eng_abacus",
+    "lammps": "eng_lammps",
+    "gpumd": "eng_gpumd",
+    "gromacs": "eng_gromacs",
+    "cp2k": "eng_cp2k",
+    "pymatgen": "code_pymatgen",
+    "ase": "code_ase",
+    "dpgen": "code_dpgen",
+}
+
+_VALID_DIFFICULTIES: frozenset[str] = frozenset({"easy", "medium", "hard"})
+
+_VERIFY_ALIASES: dict[str, str] = {
+    "token_budget_total": "token_budget",
+}
 
 # Internal-only keys to strip from any emitted item / sub-item.
 _STRIPPED_KEYS: frozenset[str] = frozenset(
@@ -83,7 +144,7 @@ def _dump_yaml(payload: dict) -> str:
     )
 
 
-# ── Cleanup helpers ─────────────────────────────────────────────────────────
+# ── Cleanup & v5 normalization helpers ──────────────────────────────────────
 
 
 def _scrub(value: Any) -> Any:
@@ -113,47 +174,161 @@ def _coerce_questions(data: Any) -> list[dict]:
     return []
 
 
-def _format_question(question: dict) -> dict:
-    """Return an ordered dict containing only the mat_agent_bench fields."""
-    scrubbed = _scrub(question)
-    ordered: dict[str, Any] = {}
-    for field in MAT_AGENT_BENCH_FIELDS:
-        if field in scrubbed and scrubbed[field] is not None:
-            ordered[field] = scrubbed[field]
-    return ordered
+def _normalize_capabilities(raw_caps: Any, legacy_cap: str | None) -> list[str]:
+    caps: list[str] = []
+    items = raw_caps if isinstance(raw_caps, list) else ([raw_caps] if isinstance(raw_caps, str) else [])
+    for item in items:
+        s = str(item).strip().lower()
+        if s in _VALID_CAPABILITIES and s not in caps:
+            caps.append(s)
+        elif s in _LEGACY_CAPABILITY_MAP:
+            for mapped in _LEGACY_CAPABILITY_MAP[s][1]:
+                if mapped not in caps:
+                    caps.append(mapped)
+    if not caps and legacy_cap:
+        lc = legacy_cap.strip().lower()
+        if lc in _VALID_CAPABILITIES:
+            caps.append(lc)
+        elif lc in _LEGACY_CAPABILITY_MAP:
+            caps.extend(_LEGACY_CAPABILITY_MAP[lc][1])
+    return caps or ["scientific_reasoning"]
 
 
-def _validate_question(question: dict, *, index: int) -> list[str]:
-    """Return a list of warning strings for any missing required structure."""
+def _normalize_task_type(raw_task_type: Any, legacy_cap: str | None) -> str:
+    if isinstance(raw_task_type, str):
+        tt = raw_task_type.strip().lower()
+        if tt in _VALID_TASK_TYPES:
+            return tt
+    if legacy_cap and legacy_cap.strip().lower() in _LEGACY_CAPABILITY_MAP:
+        return _LEGACY_CAPABILITY_MAP[legacy_cap.strip().lower()][0]
+    return "simulation"
+
+
+def _normalize_domain(raw_domain: Any, extra_tags: list[str]) -> str:
+    d = str(raw_domain or "agnostic").strip().lower()
+    if d in _VALID_DOMAINS:
+        return d
+    if d in _ENGINE_TO_TAG:
+        extra_tags.append(_ENGINE_TO_TAG[d])
+    elif "batter" in d or "electrolyte" in d or "li-ion" in d:
+        return "battery"
+    elif "catal" in d or "her" in d or "co2" in d:
+        return "catalysis"
+    elif "polymer" in d:
+        return "polymer"
+    elif "alloy" in d or "hea" in d:
+        return "alloy"
+    elif "semicond" in d or "band" in d:
+        return "semiconductor"
+    return "agnostic"
+
+
+def _normalize_difficulty(raw_diff: Any) -> str:
+    d = str(raw_diff or "medium").strip().lower()
+    return d if d in _VALID_DIFFICULTIES else "medium"
+
+
+def _normalize_checklist(raw_checklist: Any, fallback_cap: str) -> list[dict]:
+    if not isinstance(raw_checklist, list):
+        return []
+    out: list[dict] = []
+    for item in raw_checklist:
+        if not isinstance(item, dict):
+            continue
+        cleaned = dict(item)
+        verify = str(cleaned.get("verify", "")).strip()
+        if verify in _VERIFY_ALIASES:
+            cleaned["verify"] = _VERIFY_ALIASES[verify]
+        cap = cleaned.get("capability")
+        if cap is not None:
+            cap_str = str(cap).strip().lower()
+            if cap_str not in _VALID_CAPABILITIES:
+                if cap_str in _LEGACY_CAPABILITY_MAP:
+                    cleaned["capability"] = _LEGACY_CAPABILITY_MAP[cap_str][1][0]
+                else:
+                    cleaned["capability"] = fallback_cap
+        else:
+            cleaned["capability"] = fallback_cap
+        if "weight" not in cleaned or cleaned["weight"] is None:
+            cleaned["weight"] = 0.5
+        out.append(cleaned)
+    return out
+
+
+def _format_question(raw: dict) -> dict:
+    """Scrub internal keys, normalize to MATTER v5 QuestionItem shape, and order fields."""
+    cleaned = _scrub(raw)
+    legacy_cap = cleaned.get("capability") if isinstance(cleaned.get("capability"), str) else None
+
+    capabilities = _normalize_capabilities(cleaned.get("capabilities"), legacy_cap)
+    task_type = _normalize_task_type(cleaned.get("task_type"), legacy_cap)
+    extra_tags: list[str] = []
+    domain = _normalize_domain(cleaned.get("domain"), extra_tags)
+    difficulty = _normalize_difficulty(cleaned.get("difficulty"))
+
+    raw_tags = cleaned.get("tags") if isinstance(cleaned.get("tags"), list) else []
+    forbidden = set(capabilities) | {domain}
+    tags: list[str] = []
+    seen_tags: set[str] = set()
+    for t in list(raw_tags) + extra_tags:
+        ts = str(t).strip()
+        if not ts or ts in forbidden or ts in seen_tags:
+            continue
+        seen_tags.add(ts)
+        tags.append(ts)
+
+    data_files = cleaned.get("data_files")
+    if not isinstance(data_files, list):
+        data_files = []
+
+    ref_answers = cleaned.get("reference_answers")
+    if not isinstance(ref_answers, list):
+        ref_answers = []
+
+    checklist = _normalize_checklist(cleaned.get("scoring_checklist"), capabilities[0])
+
+    normalized = {
+        "id": cleaned.get("id"),
+        "task_type": task_type,
+        "capabilities": capabilities,
+        "domain": domain,
+        "difficulty": difficulty,
+        "intent": cleaned.get("intent", ""),
+        "human_prompt_seed": cleaned.get("human_prompt_seed", ""),
+        "tags": tags,
+        "data_files": data_files,
+        "reference_answers": ref_answers,
+        "scoring_checklist": checklist,
+    }
+    return {k: normalized[k] for k in MAT_AGENT_BENCH_FIELDS if normalized[k] is not None}
+
+
+def _validate_question(q: dict, *, index: int) -> list[str]:
+    """Return non-fatal validation warnings for a formatted v5 question."""
     warnings: list[str] = []
-    required = ("id", "capability", "domain", "intent", "human_prompt_seed",
-                "reference_answers", "scoring_checklist")
-    for field in required:
-        if not question.get(field):
-            warnings.append(f"questions[{index}]: missing required `{field}`")
-
+    qid = q.get("id") or f"index={index}"
+    for req in ("id", "task_type", "capabilities", "domain", "intent", "human_prompt_seed"):
+        if not q.get(req):
+            warnings.append(f"{qid}: missing required field '{req}'")
+    checklist = q.get("scoring_checklist") or []
+    if not checklist:
+        warnings.append(f"{qid}: scoring_checklist is empty")
     ref_keys = {
-        item.get("key")
-        for item in question.get("reference_answers", []) or []
-        if isinstance(item, dict) and item.get("key")
+        r.get("key") for r in (q.get("reference_answers") or []) if isinstance(r, dict)
     }
-    checklist_ids = {
-        item.get("id")
-        for item in question.get("scoring_checklist", []) or []
-        if isinstance(item, dict) and item.get("id")
-    }
-    efficiency_ids = {"turn_budget", "no_retries", "duration_budget", "token_budget_total"}
-    unmatched = (checklist_ids - efficiency_ids) - ref_keys
-    if unmatched:
-        warnings.append(
-            f"questions[{index}]: scoring_checklist ids missing matching reference_answers: "
-            + ", ".join(sorted(unmatched))
-        )
-
+    for item in checklist:
+        if not isinstance(item, dict):
+            continue
+        cid = item.get("id")
+        verify = item.get("verify")
+        if verify and verify not in {"llm_binary_judge", "no_retries"} and cid not in ref_keys:
+            warnings.append(
+                f"{qid}: checklist item '{cid}' (verify={verify}) has no matching reference_answers key"
+            )
     return warnings
 
 
-# ── Public API ──────────────────────────────────────────────────────────────
+# ── Public export entrypoints ───────────────────────────────────────────────
 
 
 def export_projection_to_yaml(
@@ -162,16 +337,9 @@ def export_projection_to_yaml(
     *,
     overwrite: bool = False,
 ) -> dict:
-    """Export a single projection's questions to mat_agent_bench YAML files.
+    """Export a single projection's questions to mat_agent_bench v5 directories.
 
-    Args:
-        projection_id: Projection to export.
-        out_dir: Root directory; files are written to ``<out_dir>/<capability>/<id>.yaml``.
-        overwrite: If False (default) refuse to overwrite an existing file.
-
-    Returns:
-        Dict with ``files`` (list of written paths), ``warnings`` (list of strings),
-        and ``skipped`` (list of {id, reason} for items not written).
+    Files are written to `<out_dir>/<id>/question.yaml`.
     """
     pid = uuid.UUID(str(projection_id))
     out_root = Path(out_dir)
@@ -206,11 +374,7 @@ def export_space_to_yaml(
     *,
     overwrite: bool = False,
 ) -> dict:
-    """Export all completed projections for a space.
-
-    Aggregates questions across every projection that belongs to the given space
-    (de-duplicating by ``id`` — later items win) and writes them out.
-    """
+    """Export all completed projections for a space to `<out_dir>/<id>/question.yaml`."""
     out_root = Path(out_dir)
     with SyncSessionLocal() as session:
         space = _resolve_space(session, space_id_or_name)
@@ -277,14 +441,13 @@ def _write_questions(
         warnings.extend(item_warnings)
 
         qid = formatted.get("id")
-        capability = formatted.get("capability") or "unsorted"
         if not qid:
             skipped.append({"index": idx, "reason": "missing id"})
             continue
 
-        target_dir = out_root / _safe_filename(capability)
+        target_dir = out_root / _safe_filename(str(qid))
         target_dir.mkdir(parents=True, exist_ok=True)
-        target_path = target_dir / f"{_safe_filename(qid)}.yaml"
+        target_path = target_dir / "question.yaml"
 
         if target_path.exists() and not overwrite:
             skipped.append({"id": qid, "reason": f"exists: {target_path}"})

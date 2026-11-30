@@ -13,34 +13,41 @@ _QA_BENCHMARK_ADDENDUM = """
 
 ---
 
-# Extra rules for `qa_benchmark` (mat_agent_bench format)
+# Extra rules for `qa_benchmark` (MATTER v5 / mat_agent_bench format)
 
-You are producing items that will be exported one-per-YAML into a
-mat_agent_bench `question_bank/<capability>/<id>.yaml` file. Each
-`questions[i]` MUST be runnable in complete isolation from the others.
+You are producing items that will be exported one-per-directory into
+mat_agent_bench `question_bank/<id>/question.yaml`. Each `questions[i]`
+MUST be runnable and gradable in complete isolation from every other item.
 
-Mandatory isolation checks before calling `save_projection`:
+Mandatory v5 schema checks before calling `save_projection`:
 - No item references another (no "as in question X", no shared workspace assumptions).
-- Every file the agent needs at runtime is listed in this item's own `data_files`.
-- `reference_answers` must be checkable from ONLY this item's deliverables.
-- `id` follows `<CAP>_<short_domain>_<NNN>_<YYYYMMDD>`, is unique within the bank,
-  and matches the chosen `capability` prefix
-  (IG=input_generation, SR=structure_retrieval, SC=structure_construction,
-  WF=workflow_orchestration, BP=batch_processing, DD=data_diagnosis,
-  EC=execution_contract, SA=scientific_analysis, SF=safety_refusal).
-- Every non-budget `reference_answers[i].key` has a matching `scoring_checklist[i].id`.
-- The four efficiency items are always present at the end of `scoring_checklist`:
-  `turn_budget`, `no_retries`, `duration_budget`, `token_budget_total`, with
-  corresponding entries in `reference_answers` (`{"max": <int>}` for the budgets).
-- Always include one `grounding_source` reference_answer pointing at the seed
-  data file plus an `llm_binary_judge` checklist item that verifies grounding.
+- Every numerical parameter, formula, or table needed to solve the task is either
+  embedded verbatim in `human_prompt_seed` (with `data_files: []`) OR backed by a
+  real file listed in `data_files`. Never expect the tested agent to have the source paper.
+- `task_type` MUST be one of: `simulation`, `material_characterization`,
+  `materials_design_and_discovery`, `search_and_interpretation`,
+  `synthesis_and_experiment_design`, `end_to_end_research`.
+- `capabilities` MUST be a non-empty list chosen from: `scientific_reasoning`,
+  `tool_utilization`, `workflow_orchestration`, `data_handling`,
+  `structure_manipulation`, `scientific_grounding`.
+- `domain` MUST be one of: `battery`, `catalysis`, `polymer`, `alloy`,
+  `semiconductor`, `agnostic`. Put engine names (e.g. `eng_vasp`, `eng_abacus`) in `tags`, NOT `domain`.
+- `difficulty` MUST be one of: `easy`, `medium`, `hard`.
+- `tags` must be unique lowercase strings and MUST NOT repeat any entry in `capabilities` or `domain`.
+- Every deterministic `scoring_checklist[i].id` MUST have a matching `reference_answers` entry
+  with the exact same `key`.
+- Each `scoring_checklist[i].capability` MUST be one of the 6 capabilities above.
 
 Quality bar:
-- Prefer cheap verifiers (`text_file_contains_all`, `text_file_regex`,
-  `text_file_numeric_range`, `artifact_exists`) over `llm_binary_judge`.
-- Prefix each `criterion` with `[Must]`, `[Suggested]`, or `[Variable]`.
-- If the frame does not contain enough material for a high-quality task,
-  emit `questions: []` rather than fabricate one.
+- Strongly prefer deterministic verifiers (`artifact_exists`, `text_file_numeric_range`,
+  `text_file_contains_all`, `text_file_regex`, `numerical_range`, `contains_all`,
+  `struct_file_*`) over `llm_binary_judge` so tasks grade reliably without requiring an LLM judge.
+- When asking the agent to write a JSON file (e.g. `results.json`), specify the exact key names
+  and units in `human_prompt_seed`, and verify them with `artifact_exists` + `text_file_numeric_range`.
+- Never leak the final numerical answers inside `human_prompt_seed`.
+- Prefix each `criterion` with `[Must]` or `[Suggested]`.
+- If the source material does not support a concrete, verifiable task, emit `questions: []`
+  rather than fabricate one.
 """
 
 
