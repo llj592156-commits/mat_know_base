@@ -1,0 +1,507 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>matrepo-2018-aimd-diffusion-statistics — Research-as-Repo DAG Explorer</title>
+<style>
+  :root {
+    --bg:#0b1120; --panel:#111827; --panel2:#1e293b; --border:#334155;
+    --text:#e2e8f0; --muted:#94a3b8;
+    --emerald:#10b981; --emerald-bg:rgba(16,185,129,.14);
+    --amber:#f59e0b; --amber-bg:rgba(245,158,11,.14);
+    --rose:#f43f5e; --rose-bg:rgba(244,63,94,.14);
+    --sky:#38bdf8; --sky-bg:rgba(56,189,248,.14);
+    --purple:#a855f7; --purple-bg:rgba(168,85,247,.14);
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif; background:var(--bg); color:var(--text); line-height:1.55; }
+  .container { max-width:1520px; margin:0 auto; padding:18px 22px 48px; }
+  .header { background:linear-gradient(135deg,#111827 0%,#172554 100%); border:1px solid var(--border); border-radius:14px; padding:20px 24px; margin-bottom:16px; }
+  .header-top { display:flex; justify-content:space-between; align-items:flex-start; gap:16px; flex-wrap:wrap; }
+  .repo-badge { display:inline-flex; align-items:center; gap:8px; font-family:ui-monospace,Menlo,monospace; font-size:12px; color:var(--sky); background:var(--sky-bg); border:1px solid rgba(56,189,248,.35); padding:3px 10px; border-radius:999px; }
+  h1 { margin:8px 0 6px; font-size:21px; font-weight:700; color:#f8fafc; }
+  .subtitle { color:var(--muted); font-size:13px; margin:0; }
+  .audit-bar { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+  .pill { font-size:12px; padding:4px 10px; border-radius:999px; font-weight:600; border:1px solid transparent; display:inline-flex; align-items:center; gap:5px; }
+  .pill-ok { background:var(--emerald-bg); color:#34d399; border-color:rgba(16,185,129,.35); }
+  .pill-warn { background:var(--amber-bg); color:#fbbf24; border-color:rgba(245,158,11,.35); }
+  .pill-err { background:var(--rose-bg); color:#fb7185; border-color:rgba(244,63,94,.35); }
+  .pill-info { background:var(--sky-bg); color:#7dd3fc; border-color:rgba(56,189,248,.35); }
+  .pill-purple { background:var(--purple-bg); color:#d8b4fe; border-color:rgba(168,85,247,.35); }
+  .summary-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(230px,1fr)); gap:12px; margin-top:16px; }
+  .summary-card { background:rgba(15,23,42,.72); border:1px solid var(--border); border-radius:10px; padding:12px 14px; }
+  .summary-card .k { font-size:12px; color:var(--muted); margin-bottom:4px; }
+  .summary-card .v { font-size:14px; font-weight:600; color:#f8fafc; }
+  .stack-tags { display:flex; flex-wrap:wrap; gap:6px; margin-top:12px; }
+  .stack-tag { font-size:12px; background:var(--panel2); border:1px solid var(--border); padding:3px 9px; border-radius:6px; color:#cbd5e1; }
+  .filter-bar { display:flex; align-items:center; gap:8px; flex-wrap:wrap; background:var(--panel); border:1px solid var(--border); border-radius:12px; padding:10px 14px; margin-bottom:16px; }
+  .filter-label { font-size:12px; color:var(--muted); font-weight:600; margin-right:4px; }
+  .filter-btn { background:var(--panel2); color:#cbd5e1; border:1px solid var(--border); border-radius:8px; padding:6px 12px; font-size:12px; cursor:pointer; transition:.15s; }
+  .filter-btn:hover { border-color:var(--sky); color:#fff; }
+  .filter-btn.active { background:var(--sky-bg); border-color:var(--sky); color:#7dd3fc; font-weight:600; }
+  .main-grid { display:grid; grid-template-columns:minmax(520px,1.15fr) minmax(440px,1fr); gap:16px; align-items:start; }
+  @media (max-width:1120px) { .main-grid { grid-template-columns:1fr; } }
+  .card { background:var(--panel); border:1px solid var(--border); border-radius:14px; overflow:hidden; }
+  .card-head { display:flex; justify-content:space-between; align-items:center; padding:12px 16px; border-bottom:1px solid var(--border); background:rgba(30,41,59,.55); gap:10px; }
+  .card-head h2 { margin:0; font-size:15px; font-weight:700; }
+  .zoom-controls { display:flex; gap:6px; align-items:center; }
+  .btn-sm { background:var(--panel2); color:var(--text); border:1px solid var(--border); border-radius:6px; padding:4px 10px; font-size:12px; cursor:pointer; }
+  .btn-sm:hover { border-color:var(--sky); }
+  .dag-viewport { position:relative; overflow:auto; height:620px; background:radial-gradient(circle at 1px 1px,rgba(148,163,184,.14) 1px,transparent 0); background-size:22px 22px; padding:16px; }
+  .dag-canvas { position:relative; transform-origin:0 0; }
+  .dag-svg { position:absolute; top:0; left:0; pointer-events:none; overflow:visible; }
+  .dag-node { position:absolute; width:230px; background:#0f172a; border:1.5px solid var(--border); border-radius:12px; padding:10px 12px; cursor:pointer; transition:transform .12s,box-shadow .15s,opacity .15s,border-color .15s; box-shadow:0 4px 14px rgba(0,0,0,.35); }
+  .dag-node:hover { transform:translateY(-2px); border-color:var(--sky); }
+  .dag-node.selected { border-color:#38bdf8; box-shadow:0 0 0 3px rgba(56,189,248,.28),0 8px 24px rgba(0,0,0,.45); }
+  .dag-node.dimmed { opacity:.26; }
+  .dag-node.node-c0 { border-color:rgba(56,189,248,.65); background:#0c1d33; }
+  .dag-node.node-debug { border-style:dashed; border-color:rgba(168,85,247,.75); background:#1c1030; }
+  .node-top { display:flex; justify-content:space-between; align-items:center; gap:6px; margin-bottom:5px; }
+  .node-id { font-family:ui-monospace,monospace; font-weight:800; font-size:12.5px; color:#f8fafc; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:130px; }
+  .node-role { font-size:11px; color:var(--muted); white-space:nowrap; }
+  .node-title { font-size:12.5px; font-weight:600; color:#e2e8f0; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; min-height:36px; margin-bottom:8px; }
+  .tier-row { display:flex; gap:5px; flex-wrap:wrap; }
+  .tier-chip { font-size:10.5px; padding:2px 6px; border-radius:5px; font-weight:600; font-family:ui-monospace,monospace; }
+  .t-green { background:var(--emerald-bg); color:#34d399; }
+  .t-amber { background:var(--amber-bg); color:#fbbf24; }
+  .t-rose { background:var(--rose-bg); color:#fb7185; }
+  .t-purple { background:var(--purple-bg); color:#d8b4fe; }
+  .t-sky { background:var(--sky-bg); color:#7dd3fc; }
+  .col-label { position:absolute; top:4px; font-size:11px; font-weight:700; color:var(--muted); letter-spacing:.04em; text-transform:uppercase; }
+  .inspector { min-height:620px; display:flex; flex-direction:column; }
+  .inspector-body { padding:16px; overflow-y:auto; max-height:590px; }
+  .tabs { display:flex; gap:6px; border-bottom:1px solid var(--border); padding:0 16px; background:rgba(15,23,42,.5); flex-wrap:wrap; }
+  .tab { padding:10px 12px; font-size:13px; font-weight:600; color:var(--muted); cursor:pointer; border-bottom:2px solid transparent; transition:.15s; }
+  .tab:hover { color:#fff; }
+  .tab.active { color:var(--sky); border-bottom-color:var(--sky); }
+  .section-box { background:rgba(15,23,42,.72); border:1px solid var(--border); border-radius:10px; padding:12px 14px; margin-bottom:12px; }
+  .section-title { font-size:12px; font-weight:700; text-transform:uppercase; letter-spacing:.04em; color:var(--sky); margin:0 0 8px; display:flex; justify-content:space-between; align-items:center; }
+  .prompt-pre { white-space:pre-wrap; word-break:break-word; font-size:13px; color:#f1f5f9; background:#020617; border:1px solid #1e293b; border-radius:8px; padding:12px; margin:0; font-family:inherit; }
+  ul.clean { margin:0; padding-left:18px; font-size:13px; }
+  ul.clean li { margin-bottom:5px; }
+  .zone-1 { border-left:3px solid var(--rose); }
+  .zone-2 { border-left:3px solid var(--emerald); }
+  .zone-3 { border-left:3px solid var(--sky); }
+  .assertion-card { background:#020617; border:1px solid #1e293b; border-radius:8px; padding:10px 12px; margin-bottom:8px; font-size:12.5px; }
+  .assertion-name { font-family:ui-monospace,monospace; font-weight:700; color:#f8fafc; margin-bottom:4px; }
+  .assertion-meta { color:var(--muted); font-size:12px; margin-top:4px; }
+  .mono { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:12px; }
+  .bottom-grid { display:grid; grid-template-columns:1fr 1fr; gap:16px; margin-top:16px; }
+  @media (max-width:980px) { .bottom-grid { grid-template-columns:1fr; } }
+  .json-modal { display:none; position:fixed; inset:0; background:rgba(2,6,23,.82); z-index:999; padding:28px; align-items:center; justify-content:center; }
+  .json-modal.open { display:flex; }
+  .json-modal-inner { background:var(--panel); border:1px solid var(--border); border-radius:12px; width:min(1000px,95vw); max-height:88vh; display:flex; flex-direction:column; }
+  .json-modal pre { margin:0; padding:16px; overflow:auto; font-size:12px; color:#cbd5e1; flex:1; }
+</style>
+</head>
+<body>
+<div class="container">
+  <div class="header" id="header"></div>
+  <div class="filter-bar" id="filterBar"></div>
+  <div class="main-grid">
+    <div class="card">
+      <div class="card-head">
+        <h2>依赖拓扑图 (Research-as-Repo DAG)</h2>
+        <div class="zoom-controls">
+          <button class="btn-sm" onclick="zoomDag(-0.1)">缩小</button>
+          <span id="zoomPct" class="mono" style="color:var(--muted)">100%</span>
+          <button class="btn-sm" onclick="zoomDag(0.1)">放大</button>
+          <button class="btn-sm" onclick="resetZoom()">重置</button>
+        </div>
+      </div>
+      <div class="dag-viewport" id="dagViewport">
+        <div class="dag-canvas" id="dagCanvas"><svg class="dag-svg" id="dagSvg"></svg></div>
+      </div>
+    </div>
+    <div class="card inspector">
+      <div class="card-head">
+        <h2 id="inspectorTitle">节点详情审阅</h2>
+        <div id="inspectorBadges"></div>
+      </div>
+      <div class="tabs" id="inspectorTabs"></div>
+      <div class="inspector-body" id="inspectorBody"></div>
+    </div>
+  </div>
+  <div class="bottom-grid" id="bottomGrid"></div>
+</div>
+<div class="json-modal" id="jsonModal">
+  <div class="json-modal-inner">
+    <div class="card-head">
+      <h2>纯净 DAG JSON（已剥离 MKB 内部溯源字段）</h2>
+      <div class="zoom-controls">
+        <button class="btn-sm" onclick="copyFullJson()">复制全部 JSON</button>
+        <button class="btn-sm" onclick="downloadJson()">下载 .json</button>
+        <button class="btn-sm" onclick="toggleJsonModal(false)">关闭</button>
+      </div>
+    </div>
+    <pre id="rawJsonPre"></pre>
+  </div>
+</div>
+<script>
+const DAG_DATA = {"commit_dag": [{"issue": {"title": "Build diffusion-ready ordered cells and VASP AIMD decks", "issue_id": "ISSUE-01", "agent_prompt": "Set up the four project materials as simulation-ready cells with complete VASP AIMD decks. Materials: Li1.33Ti1.67Al0.33(PO4)3 (NASICON type, obtained from LiTi2(PO4)3 by substituting Al on the Ti site and inserting the compensating extra Li), Li10GeP2S12, cubic Li7La3Zr2O12 garnet, and RbAg4I5. Obtain each crystal by any valid route (ICSD, Materials Project, or explicit lattice plus Wyckoff positions); what matters is a physically correct ordered representation: any fractional occupancy of the mobile species must be resolved into an explicit, charge-neutral, non-overlapping arrangement, and the cell must be large enough that periodic images do not corrupt mobile-ion site distances. Write structures/<material>.cif and, for each material and each of at least four simulation temperatures, inputs/vasp/<material>/<T>K/{POSCAR,INCAR,KPOINTS}. INCAR must realize the project protocol: PAW-PBE, non-spin-polarized, single Gamma k-point, 2 fs timestep, NVT with a Nose-Hoover thermostat, Born-Oppenheimer MD. Record results/c1_setup_manifest.json with one entry per material: material, formula, space_group, formula_unit_count, n_atoms, n_mobile_ions, mobile_species, charge_balance_residual, mean_neighbor_site_distance_angstrom, temperatures_K, kpoints, potim_fs, ensemble, thermostat.", "specification_boundary": {"must_specify_protocol": ["Exact target stoichiometries and phases: LATP from LiTi2(PO4)3 with Al on Ti plus extra Li, Li10GeP2S12, cubic Li7La3Zr2O12, RbAg4I5.", "Engine and level of theory: VASP PAW-PBE, non-spin-polarized, Gamma-point-only, 2 fs timestep, NVT Nose-Hoover, Born-Oppenheimer.", "At least four AIMD temperatures per material are required for the later Arrhenius analysis.", "Disordered mobile-ion occupancy must be resolved into a charge-neutral, non-overlapping ordered model."], "leave_open_implementation": ["Crystal structure source: ICSD, Materials Project, or Wyckoff construction.", "Supercell size, temperature values, and ordering scheme for disordered sites.", "Python tooling used to build, validate or write files."], "output_interface_contract": ["structures/<material>.cif for all four materials.", "inputs/vasp/<material>/<T>K/POSCAR, INCAR, KPOINTS.", "results/c1_setup_manifest.json with the listed keys and Angstrom units for distances."]}}, "commit_id": "C1", "commit_role": "structure_generation", "know_do_pair": {"know_probe_question": "Why must the short-time ballistic part of the MSD curve be excluded before fitting the Einstein relation, and what physical length scale sets its extent?", "expected_gap_hypothesis": "An agent can explain ballistic vibration yet still build a cell whose site distance a is unphysical, or leave fractional occupancies unresolved, so the diffusion-ready model and all downstream length scales are wrong.", "know_probe_reference_answer": "At short time intervals ions only vibrate inside the potential well of their equilibrium site, giving a super-linear MSD rise; that motion is bounded by a fraction of the distance a between neighbouring mobile-ion sites, so the ballistic cutoff sits at an MSD of order a^2 to half a^2. Including it inflates the fitted slope and overestimates D."}, "parent_commits": ["C0"], "milestone_title": "Ordered cells plus complete VASP AIMD input decks for four ionic conductors", "paper_provenance": "Methods (VASP PAW-PBE, non-spin-polarized Gamma-only, 2 fs, NVT Nose-Hoover; ICSD and Materials Project structures; LATP derived from LiTi2(PO4)3); Results 'Lower bound of linear diffusion region' and Fig. 4 text (site distance a per material).", "base_commit_snapshot": {"hidden_from_agent": ["Original paper and SI", "pytest test suite with reference site distances", "All downstream commits C2-C6"], "inherited_from_parents": ["docs/problem_statement.md"]}, "difficulty_and_compute": {"cognitive_level": "L2", "self_compute_tier": "T1_WORKSTATION_MINUTES", "workflow_topology": "linear_multi_step", "expert_time_estimate": "0.5-4h", "blocking_heavy_ancestors": [], "estimated_compute_resource": "1 CPU core, ~5-15 min for structure building, symmetry and neighbour analysis, and input generation", "cumulative_compute_tier_from_C0": "T1_WORKSTATION_MINUTES", "standalone_runnable_from_C0_under_T1": true}, "verification_assertions": {"tier1_syntax_and_convergence": [{"check_name": "cif_files_parse", "deterministic_rule": "All four structures/<material>.cif load with a CIF parser and contain the expected species sets."}, {"check_name": "decks_complete", "deterministic_rule": "Every inputs/vasp/<material>/<T>K directory contains POSCAR, INCAR and KPOINTS; KPOINTS defines a single 1x1x1 Gamma-centred mesh; INCAR keys parse; manifest n_atoms equals the POSCAR atom count."}], "tier3_scientific_targets_FAIL_TO_PASS": [{"metric": "mobile-ion site distance LATP", "check_name": "site_distance_latp", "tolerance_or_rule": "abs(mean_neighbor_site_distance_angstrom - 3.2) <= 0.3", "ground_truth_from_paper": "a = 3.2 Angstrom for LATP (Results, Lower bound of linear diffusion region; Fig. 4 text)."}, {"metric": "mobile-ion site distances LGPS, LLZO, RbAg4I5", "check_name": "site_distance_other_materials", "tolerance_or_rule": "Means within 0.3 Angstrom of 2.8 (LGPS), 2.4 (LLZO) and 3.4 (RbAg4I5) Angstrom respectively.", "ground_truth_from_paper": "a = 2.4, 3.2, 2.8, 3.4 Angstrom for LLZO, LATP, LGPS, RbAg4I5 (Fig. 4 discussion)."}, {"metric": "cubic LLZO symmetry", "check_name": "llzo_cubic_symmetry", "tolerance_or_rule": "Standardized LLZO cell is cubic within 0.02 relative lattice-vector length spread and matches space group Ia-3d (227) to 0.1 Angstrom tolerance.", "ground_truth_from_paper": "Methods: cubic phase LLZO from ICSD and Materials Project."}], "tier2_physical_invariants_PASS_TO_PASS": [{"check_name": "charge_neutrality", "deterministic_rule": "For each cell the sum of formal charges is 0 within 1e-6 e, and the LATP cell has Li:Ti:Al per formula unit of 1.33:1.67:0.33 within 0.02."}, {"check_name": "no_overlapping_atoms", "deterministic_rule": "Minimum interatomic distance under periodic boundary conditions exceeds 1.0 Angstrom in every cell."}, {"check_name": "protocol_tags_in_incar", "deterministic_rule": "Every INCAR contains POTIM = 2.0, IBRION = 0, no cell relaxation (ISIF absent or 2), and a Nose-Hoover thermostat setting (SMASS > 0)."}]}, "expected_commit_artifacts": ["structures/LATP.cif", "structures/LGPS.cif", "structures/LLZO_cubic.cif", "structures/RbAg4I5.cif", "inputs/vasp/LATP/1200K/INCAR", "results/c1_setup_manifest.json"]}, {"issue": {"title": "Run the VASP AIMD production campaign and archive parsed trajectories", "issue_id": "ISSUE-02", "agent_prompt": "Execute the AIMD production campaign using the decks and temperature series recorded in results/c1_setup_manifest.json. For LATP, Li10GeP2S12 and cubic Li7La3Zr2O12, run NVT Born-Oppenheimer AIMD exactly as specified in the project protocol (VASP PAW-PBE, non-spin-polarized, single Gamma k-point, 2 fs timestep, Nose-Hoover thermostat), choosing temperatures high enough that every run captures many mobile-ion hops within affordable wall-clock time and justifying each choice in the run manifest. Every run must be long enough that the per-ion MSD grows well beyond the vibrational/ballistic scale. The LATP series must additionally contain one long reference run whose total duration can be cut into ten equal, non-overlapping sub-runs of at least 50 ps each. Convert each completed run into a time-ordered trajectory at trajectories/<material>/<T>K.xyz and write one results/c2_run_manifest.json entry per run with keys: material, temperature_K, ttot_ps, timestep_fs, n_atoms, n_mobile_ions, ensemble, thermostat, trajectory_path, mean_temperature_K, max_displacement_nan_flag.", "specification_boundary": {"must_specify_protocol": ["VASP PAW-PBE, non-spin-polarized, Gamma-point-only, 2 fs timestep, NVT Nose-Hoover, Born-Oppenheimer AIMD; no substitute engine or surrogate potential.", "Materials: LATP, Li10GeP2S12, cubic Li7La3Zr2O12 only (RbAg4I5 is handled by the variance model branch, not here).", "At least four temperatures per material, taken from the C1 manifest.", "One LATP reference run of at least 500 ps total, splittable into ten non-overlapping sub-runs of at least 50 ps."], "leave_open_implementation": ["The concrete temperature values and the wall-clock budget per run.", "Initial velocity generation, thermostat coupling parameters, and restart strategy.", "Trajectory file conversion tooling and frame storage format details beyond the required path and ordering."], "output_interface_contract": ["trajectories/<material>/<T>K.xyz (time-ordered, one frame per 2 fs, Angstrom positions, cell block present).", "results/c2_run_manifest.json with the listed keys; ttot_ps in ps, timestep_fs in fs, temperature in K."]}}, "commit_id": "C2", "commit_role": "production_simulation", "know_do_pair": {"know_probe_question": "Why does a well-converged linear fit to the Einstein relation not by itself prove that the extracted diffusivity is statistically reliable?", "expected_gap_hypothesis": "Agents routinely equate a high R^2 with low uncertainty and therefore stop runs early, producing trajectories with too few hops even though every file parses and the fit looks perfect.", "know_probe_reference_answer": "If the fitting window excludes the ballistic and poorly-sampled regions, the fit is nearly perfect for any run length, so R^2 carries no information about sampling. The variance of D comes from how many independent ion hops occurred, which must be measured from the total squared displacement."}, "parent_commits": ["C1"], "milestone_title": "VASP AIMD temperature campaign with a long splittable LATP reference run", "paper_provenance": "Methods (AIMD protocol, 2 fs, NVT Nose-Hoover); Results 'Regions of MSD-Delta t dependence' and Fig. 1 (LATP AIMD over 200 ps at 1200 K); Fig. 3a (500 ps LATP run divided into ten non-overlapping 50 ps simulations); Results on multi-temperature Arrhenius data (Fig. 6).", "base_commit_snapshot": {"hidden_from_agent": ["Original paper and SI", "pytest suite with hop-count and RSD reference values", "Commits C3-C6"], "inherited_from_parents": ["docs/problem_statement.md", "structures/ (four CIF cells)", "inputs/vasp/<material>/<T>K/ decks", "results/c1_setup_manifest.json"]}, "difficulty_and_compute": {"cognitive_level": "L3", "self_compute_tier": "T4_HPC_DAYS", "workflow_topology": "linear_multi_step", "expert_time_estimate": ">4h", "blocking_heavy_ancestors": [], "estimated_compute_resource": "Multi-node HPC: 12+ AIMD runs of a few hundred atoms at 100-500 ps each, roughly 128-256 cores for 2-6 weeks aggregated wall clock", "cumulative_compute_tier_from_C0": "T4_HPC_DAYS", "standalone_runnable_from_C0_under_T1": false}, "verification_assertions": {"tier1_syntax_and_convergence": [{"check_name": "trajectories_parse", "deterministic_rule": "Every trajectory_path listed in results/c2_run_manifest.json loads with a standard xyz reader, has exactly n_atoms columns per frame, and contains no NaN or Inf coordinates."}, {"check_name": "frame_cadence", "deterministic_rule": "For every run, (number of frames - 1) * 0.002 ps equals ttot_ps within 1 percent, confirming a 2 fs save interval."}, {"check_name": "no_blowup", "deterministic_rule": "No consecutive-frame displacement exceeds 5.0 Angstrom for any atom in any run."}], "tier3_scientific_targets_FAIL_TO_PASS": [{"metric": "temperature series size", "check_name": "at_least_four_temperatures", "tolerance_or_rule": "At least 4 distinct temperature_K values per material for LATP, LGPS and LLZO in results/c2_run_manifest.json.", "ground_truth_from_paper": "Results and Fig. 6: Arrhenius relations of D over multiple temperatures for LATP, LGPS and LLZO."}, {"metric": "LATP reference run length", "check_name": "reference_run_splittable", "tolerance_or_rule": "The longest LATP run has ttot_ps >= 500 and ttot_ps/10 >= 50.", "ground_truth_from_paper": "Fig. 3a: a 500 ps LATP AIMD run divided into ten non-overlapping 50 ps simulations at 1200 K."}, {"metric": "sampled diffusion events", "check_name": "enough_hops_per_run", "tolerance_or_rule": "For every run, max TMSD over mobile ions divided by a^2 from results/c1_setup_manifest.json is >= 50.", "ground_truth_from_paper": "Eq. 9 and Results: Neff = max(TMSD)/a^2 is the effective hop count; a few hundred Angstrom^2 of max TMSD corresponds to roughly 50 hops."}], "tier2_physical_invariants_PASS_TO_PASS": [{"check_name": "constant_composition_and_volume", "deterministic_rule": "Species counts are identical in every frame and the cell volume varies by less than 1e-3 relative across a run (NVT)."}, {"check_name": "thermostat_target_temperature", "deterministic_rule": "Mean kinetic temperature of each run is within 10 percent of its temperature_K and mean_temperature_K matches the value recomputed from the trajectory within 1 percent."}, {"check_name": "mobile_ion_count_matches_manifest", "deterministic_rule": "n_mobile_ions equals the mobile species count in the corresponding C1 structure, and MSD computed with C4 conventions is non-negative and non-decreasing on average."}]}, "expected_commit_artifacts": ["trajectories/LATP/1200K.xyz", "trajectories/LGPS/<T>K.xyz", "trajectories/LLZO_cubic/<T>K.xyz", "results/c2_run_manifest.json"]}, {"issue": {"title": "LAMMPS LLZO campaign with many accumulated ion hops", "issue_id": "ISSUE-03", "agent_prompt": "Complement the AIMD work with a long classical MD study of the cubic Li7La3Zr2O12 garnet. Build an 8-formula-unit Li7La3Zr2O12 simulation cell (56 Li, 24 La, 24 Zr, 96 O) whose ordered Li sublattice is consistent with structures/LLZO_cubic.cif, and run LAMMPS with the published garnet interatomic potential of Adams and Rao (J. Mater. Chem. 22, 1426 (2012)), a 2 fs timestep, and NVT dynamics with a Nose-Hoover thermostat at a set of temperatures in the fast-diffusion regime. Each temperature must be sampled for nanoseconds to tens of nanoseconds so that a very large number of Li hops accumulates, far beyond what AIMD can reach. Equilibrate before production and document the discarded burn-in. Save trajectories to trajectories/lammps_LLZO/<T>K.xyz, the exact LAMMPS input and potential files under inputs/lammps/, and results/c3_lammps_manifest.json with keys: temperature_K, ttot_ns, burnin_ps, timestep_fs, n_atoms, potential_reference, ensemble, thermostat, trajectory_path, mean_temperature_K, volume_control, min_interatomic_distance_angstrom.", "specification_boundary": {"must_specify_protocol": ["LAMMPS engine; garnet interatomic potential of Adams and Rao (J. Mater. Chem. 22, 1426 (2012)); 8 formula units of Li7La3Zr2O12; 2 fs timestep; NVT with a Nose-Hoover thermostat.", "Temperature series must probe the fast-diffusion regime; total sampling per temperature in the nanosecond to tens-of-nanoseconds range.", "Burn-in equilibration must be excluded from the production trajectory used for diffusivity analysis."], "leave_open_implementation": ["Potential file formatting, cutoff values and any charge-equilibration scheme consistent with the published potential.", "Number of temperatures, exact values, and the burn-in length.", "Trajectory writing frequency and conversion tooling."], "output_interface_contract": ["trajectories/lammps_LLZO/<T>K.xyz with Angstrom positions and cell block.", "inputs/lammps/ containing the LAMMPS input script and potential file actually used.", "results/c3_lammps_manifest.json with the listed keys; ttot_ns in ns, burnin_ps in ps, distances in Angstrom."]}}, "commit_id": "C3", "commit_role": "production_simulation", "know_do_pair": {"know_probe_question": "Why can a classical MD run of a garnet provide a statistically sharper test of a diffusion-analysis procedure than an AIMD run of the same material?", "expected_gap_hypothesis": "An agent may set up LAMMPS correctly yet pick too short a sampling window or include the burn-in, so the trajectory never accumulates enough hops to test the variance relation it was meant to probe.", "know_probe_reference_answer": "Classical MD allows much larger systems and far longer physical times at the same cost, so many more independent ion hops are sampled. If the total squared displacement and effective hop count are large, the statistical variance of the fitted diffusivity becomes small, which is exactly what the analysis procedure must reproduce."}, "parent_commits": ["C1"], "milestone_title": "Long-time classical MD of cubic LLZO with the garnet interatomic potential", "paper_provenance": "Methods (LAMMPS classical MD of garnet, 8 formula units of Li7La3Zr2O12, interatomic potential from ref. 55 = Adams and Rao; 2 fs, NVT Nose-Hoover); Results and Fig. 4b (classical MD of LLZO over much longer duration with a large number of ion hops follows the same variance relation).", "base_commit_snapshot": {"hidden_from_agent": ["Original paper and SI", "pytest suite with hop-count and RSD reference thresholds", "Commits C2, C4-C6"], "inherited_from_parents": ["docs/problem_statement.md", "structures/LLZO_cubic.cif", "results/c1_setup_manifest.json"]}, "difficulty_and_compute": {"cognitive_level": "L3", "self_compute_tier": "T2_WORKSTATION_HOURS", "workflow_topology": "linear_multi_step", "expert_time_estimate": "0.5-4h", "blocking_heavy_ancestors": [], "estimated_compute_resource": "1-4 CPU cores (or 1 GPU), about 0.5-3 h total for several 10 ns NVT runs of a 200-atom cell", "cumulative_compute_tier_from_C0": "T2_WORKSTATION_HOURS", "standalone_runnable_from_C0_under_T1": false}, "verification_assertions": {"tier1_syntax_and_convergence": [{"check_name": "lammps_inputs_parse", "deterministic_rule": "inputs/lammps/ contains a LAMMPS script referencing an existing potential file, and the script sets timestep 0.002 with an NVT fix."}, {"check_name": "trajectory_frames_valid", "deterministic_rule": "Each trajectories/lammps_LLZO/<T>K.xyz loads, has 200 atoms per frame, and contains no NaN or Inf; the number of frames is consistent with ttot_ns minus burnin_ps at the recorded timestep within 1 percent."}, {"check_name": "run_completed_cleanly", "deterministic_rule": "The recorded LAMMPS log shows normal termination with no lost-atom or neighbour-list overflow error."}], "tier3_scientific_targets_FAIL_TO_PASS": [{"metric": "sampling depth", "check_name": "nanosecond_scale_sampling", "tolerance_or_rule": "ttot_ns >= 10 for every temperature and at least 3 distinct temperatures are reported.", "ground_truth_from_paper": "Results and Fig. 4b: classical MD of LLZO is run over a much longer physical duration than AIMD to accumulate a large number of ion hops."}, {"metric": "effective hop count", "check_name": "large_effective_hops", "tolerance_or_rule": "For at least one temperature, max TMSD divided by a^2 (a from results/c1_setup_manifest.json for LLZO) is >= 500.", "ground_truth_from_paper": "Eq. 9 and Fig. 4b: the same RSD-Neff relation holds for the long classical MD LLZO run, which reaches a large Neff."}, {"metric": "garnet potential reproduces fast Li diffusion", "check_name": "diffusion_is_activated", "tolerance_or_rule": "Fitted diffusivity increases monotonically with temperature across the reported series (no negative activation behaviour).", "ground_truth_from_paper": "Eq. 7 and Fig. 6: diffusivity follows an activated Arrhenius temperature dependence."}], "tier2_physical_invariants_PASS_TO_PASS": [{"check_name": "stoichiometry_exact", "deterministic_rule": "Every frame contains exactly 56 Li, 24 La, 24 Zr and 96 O atoms, matching 8 formula units of Li7La3Zr2O12."}, {"check_name": "constant_volume_and_temperature", "deterministic_rule": "Cell volume is constant to 1e-3 relative across the production trajectory and mean temperature is within 10 percent of temperature_K."}, {"check_name": "geometry_sanity", "deterministic_rule": "min_interatomic_distance_angstrom exceeds 1.0 Angstrom in every frame and the reported value matches recomputation from the trajectory within 1e-3 Angstrom."}]}, "expected_commit_artifacts": ["inputs/lammps/in.lammps", "inputs/lammps/llzo_potential.txt", "trajectories/lammps_LLZO/900K.xyz", "results/c3_lammps_manifest.json"]}, {"issue": {"title": "Reusable MSD/diffusivity/conductivity analysis library with self-tests", "issue_id": "ISSUE-04", "agent_prompt": "Implement the project's trajectory analysis library under src/aimd_stats/ with a command-line entry point that consumes any trajectory file placed in trajectories/ plus the matching structure/manifest, and does the following. (1) Reconstruct continuous per-ion displacements from a wrapped trajectory, correctly handling periodic-boundary crossings. (2) Compute TMSD(Delta_t) as the sum over mobile ions of squared displacements averaged over all available time origins of length Delta_t, and MSD(Delta_t) = TMSD/N. (3) Determine the fitting window [Delta_t_low, Delta_t_high] from the data itself, excluding the short-time vibrational regime and the long-time poorly sampled regime, rather than fitting the whole curve. (4) Fit the Einstein relation to obtain the tracer diffusivity D with d = 3, plus fit diagnostics. (5) Compute ionic conductivity from D via the Nernst-Einstein relation, cross-check it against a direct TMSD-based expression, and report the effective number of sampled hops. Demonstrate correctness on synthetic trajectories you generate with a known diffusion coefficient. Write results/c4_engine_selftest.json with keys: true_D_cm2_per_s, recovered_D_cm2_per_s, relative_error, fitted_short_time_exponent, window_low_angstrom2, window_high_fraction_ttot, neff, sigma_S_per_cm, engine_version.", "specification_boundary": {"must_specify_protocol": ["Tracer diffusivity D from the slope of MSD versus time interval via the Einstein relation with d = 3; conductivity via Nernst-Einstein with q the mobile-ion charge, V the cell volume and T the temperature.", "TMSD is the sum over all mobile ions of squared displacements averaged over all available time origins, and MSD = TMSD/N.", "The fitting window must exclude both the short-time vibrational regime and the long-time poorly sampled regime; a full-curve fit is not acceptable.", "Trajectory input is the wrapped output of the MD code; unwrapping must be handled in the analysis."], "leave_open_implementation": ["How the window bounds are detected (derivative plateau, slope stability, R^2 stability, or other defensible criterion).", "Displacement unwrapping algorithm, time-origin subsampling, and Python library stack.", "Synthetic trajectory generator details used for self-testing."], "output_interface_contract": ["results/c4_engine_selftest.json with the listed keys; D in cm^2/s, sigma in S/cm, window_low_angstrom2 in Angstrom^2, window_high_fraction_ttot dimensionless.", "A documented CLI in src/aimd_stats/ that writes the same schema for any real run, adding per-run diagnostics."]}}, "commit_id": "C4", "commit_role": "data_analysis", "know_do_pair": {"know_probe_question": "What distinguishes the three regimes of the MSD versus time-interval curve, and why does the third one require an upper fitting bound?", "expected_gap_hypothesis": "An agent can recite the three regimes yet implement a naive slope over all origins and lags, so the fit silently mixes vibrational motion with the poorly averaged long-lag tail and returns a biased D.", "know_probe_reference_answer": "At short lags the ions vibrate ballistically inside their site, near Delta t^1.4; at intermediate lags the motion is diffusive and MSD is linear in Delta t; at lags comparable to the total run time very few independent time origins remain, so the curve becomes noisy and non-linear. Only the intermediate window corresponds to diffusion and should be fitted, with the upper bound well below the total duration."}, "parent_commits": ["C0"], "milestone_title": "Trajectory analysis engine: TMSD, MSD, Einstein diffusivity, Nernst-Einstein conductivity", "paper_provenance": "Eqs. 1-6 (displacement, TMSD, MSD, Einstein relation, Nernst-Einstein, TMSD-based conductivity); Results 'Regions of MSD-Delta t dependence' and Figs. 1-2 (ballistic MSD proportional to Delta t^1.42, linear region, poor statistics at large Delta t); 'Upper bound of linear diffusion region' and Fig. 3b.", "base_commit_snapshot": {"hidden_from_agent": ["Original paper and SI", "pytest suite with synthetic reference trajectories and tolerances", "Commits C2, C3, C5, C6"], "inherited_from_parents": ["docs/problem_statement.md"]}, "difficulty_and_compute": {"cognitive_level": "L3", "self_compute_tier": "T0_CPU_SECONDS", "workflow_topology": "single_step", "expert_time_estimate": "0.5-4h", "blocking_heavy_ancestors": [], "estimated_compute_resource": "1 CPU core, under 60 s per trajectory; synthetic self-tests run in seconds", "cumulative_compute_tier_from_C0": "T0_CPU_SECONDS", "standalone_runnable_from_C0_under_T1": true}, "verification_assertions": {"tier1_syntax_and_convergence": [{"check_name": "engine_runs", "deterministic_rule": "Running the CLI on a provided synthetic trajectory exits with status 0 and writes results/c4_engine_selftest.json."}, {"check_name": "schema_and_finiteness", "deterministic_rule": "All required keys are present and every numeric value is finite; window_low_angstrom2 < max(MSD) and 0 < window_high_fraction_ttot <= 1."}], "tier3_scientific_targets_FAIL_TO_PASS": [{"metric": "diffusivity recovery accuracy", "check_name": "recovered_D_accuracy", "tolerance_or_rule": "relative_error <= 0.10 for a 3D Brownian synthetic trajectory whose true D is known.", "ground_truth_from_paper": "Eqs. 3-4: D is the slope of MSD versus 2*d*Delta_t, so a correctly windowed fit must return the generating D."}, {"metric": "ballistic exclusion benefit", "check_name": "ballistic_window_matters", "tolerance_or_rule": "On a synthetic trajectory combining confined vibration (amplitude below 0.3*a) with diffusive hops, the auto-selected window returns D within 15 percent of the true long-time D, while a full-curve fit overestimates D by at least 50 percent.", "ground_truth_from_paper": "Figs. 1-2 and Discussion: including ballistic motion leads to over-estimation of D that is pronounced for curves with small maximum MSD."}, {"metric": "short-time exponent", "check_name": "vibrational_exponent", "tolerance_or_rule": "fitted_short_time_exponent lies in [1.2, 1.6].", "ground_truth_from_paper": "Fig. 1: MSD proportional to Delta t^1.42 in the ballistic region for LATP."}], "tier2_physical_invariants_PASS_TO_PASS": [{"check_name": "msd_origin_and_growth", "deterministic_rule": "MSD(0) = 0 and for a free-diffusion synthetic trajectory MSD(Delta_t)/Delta_t is constant within 5 percent across the selected window."}, {"check_name": "nernst_einstein_identity", "deterministic_rule": "Reported sigma_S_per_cm equals N*q^2*D/(V*k*T) recomputed independently from the reported D, N, V and T to 1e-6 relative."}, {"check_name": "translation_invariance", "deterministic_rule": "Adding a constant vector to every position in the trajectory changes the fitted D by less than 1e-8 relative."}]}, "expected_commit_artifacts": ["src/aimd_stats/__init__.py", "src/aimd_stats/msd.py", "src/aimd_stats/cli.py", "results/c4_engine_selftest.json"]}, {"issue": {"title": "Statistical variance model and error propagation for diffusional properties", "issue_id": "ISSUE-05", "agent_prompt": "Extend src/aimd_stats/ with three modules. (a) variance.py: split a long trajectory into non-overlapping independent sub-runs, extract D from each with the ISSUE-04 engine, take Dtrue from the longest available run, and compute the standard deviation and relative standard deviation of D. Define the effective number of sampled hops from the maximum total squared displacement and the mean distance a between neighbouring mobile-ion sites (available in results/c1_setup_manifest.json), then fit the empirical dependence of the relative standard deviation on effective hops with the form RSD = A/sqrt(Neff) + B, reporting A, B and fit quality. (b) arrhenius.py: weighted linear regression of log(D) versus 1/T in which each point carries the inverse square of its standard deviation in log(D) derived from the variance model, propagating standard regression errors to the activation energy, the prefactor, and any extrapolated conductivity. (c) accessibility.py: with transition-state-theory estimate D = a^2 * nu * exp(-Ea/(kT)) and nu = 1e12 Hz, produce a grid of D versus Ea and T, and for a reference cell with V = 1000 Angstrom^3, 20 mobile ions, a = 3 Angstrom and 1 ns AIMD compute the minimum D and the corresponding maximum Ea / minimum T needed to reach a target relative standard deviation. Write results/c5_variance_model.json (A, B, r2, n_runs, per-material a_angstrom), results/c5_arrhenius.json (per material: Ea_eV, Ea_err_eV, D0, weighted_slope, unweighted_slope) and results/c5_accessibility.json (D grid over Ea and T plus minimum-D thresholds per target RSD).", "specification_boundary": {"must_specify_protocol": ["Relative standard deviation is defined as sD/Dtrue with Dtrue from the longest available run; effective hops are defined from the maximum total squared displacement and the mobile-ion site distance a.", "The variance model functional form is RSD = A/sqrt(Neff) + B; A and B must be fitted, not hard-coded.", "The Arrhenius fit must be a weighted regression of log(D) versus 1/T with weights equal to the inverse square of the standard deviation in log(D); an unweighted fit is reported only for comparison.", "Accessibility estimation uses the transition-state expression D = a^2 * nu * exp(-Ea/(kT)) with nu = 1e12 Hz."], "leave_open_implementation": ["How sub-runs are formed (count vs length), how many segments are used, and which runs feed the A and B fit.", "Regression implementation, error-propagation algebra and grid resolution of the accessibility map.", "Whether the model is fitted on the agent's own trajectories or on synthetic segmented series at this stage."], "output_interface_contract": ["results/c5_variance_model.json with keys A, B, r2, n_runs, a_angstrom per material.", "results/c5_arrhenius.json with Ea_eV, Ea_err_eV, D0, weighted_slope, unweighted_slope.", "results/c5_accessibility.json containing the D(Ea, T) grid in cm^2/s and minimum_D_cm2_per_s thresholds per target RSD."]}}, "commit_id": "C5", "commit_role": "analytical_modeling", "know_do_pair": {"know_probe_question": "Why must low-temperature diffusivity points carry less weight when fitting the Arrhenius relation?", "expected_gap_hypothesis": "An agent understands that slow diffusion gives fewer hops, yet still runs an ordinary unweighted least squares fit and then reports symmetric error bars that hide the order-of-magnitude uncertainty of the extrapolated room-temperature conductivity.", "know_probe_reference_answer": "Low-temperature runs sample fewer ion hops, so their diffusivity has a larger relative standard deviation. Weighting each log(D) point by the inverse square of its standard deviation keeps the noisy points from dominating the slope and makes the propagated errors of the activation energy and of the extrapolated conductivity meaningful."}, "parent_commits": ["C4"], "milestone_title": "Variance law for D, uncertainty-weighted Arrhenius regression, and AIMD accessibility limits", "paper_provenance": "Eqs. 8-9 and Fig. 4 (RSD = A/sqrt(Neff) + B, Neff = max TMSD / a^2, A = 3.43, B = 0.04); Results 'Accessible range of diffusivity, activation energy, and temperature' and Eq. 10 / Fig. 5 (transition-state estimate, nu = 1e12 Hz, 1000 Angstrom^3 cell, 20 mobile ions, a = 3 Angstrom, 1 ns); 'Estimating errors of diffusional properties from Arrhenius relation' and Eq. 7 / Fig. 6 / Table 1 (inverse-variance weighting).", "base_commit_snapshot": {"hidden_from_agent": ["Original paper and SI", "pytest suite containing the reference A, B and RSD-versus-Neff points", "Commits C2, C3, C6"], "inherited_from_parents": ["docs/problem_statement.md", "src/aimd_stats/ engine and CLI", "results/c4_engine_selftest.json"]}, "difficulty_and_compute": {"cognitive_level": "L3", "self_compute_tier": "T1_WORKSTATION_MINUTES", "workflow_topology": "linear_multi_step", "expert_time_estimate": "0.5-4h", "blocking_heavy_ancestors": [], "estimated_compute_resource": "1 CPU core, about 2-15 min for segmentation, variance fits and regressions over many runs", "cumulative_compute_tier_from_C0": "T1_WORKSTATION_MINUTES", "standalone_runnable_from_C0_under_T1": true}, "verification_assertions": {"tier1_syntax_and_convergence": [{"check_name": "modules_run", "deterministic_rule": "Each of the three modules runs on bundled synthetic input and writes its JSON with all required keys and finite values."}, {"check_name": "dataset_sizes", "deterministic_rule": "n_runs >= 4 in results/c5_variance_model.json and every Arrhenius entry contains at least 4 (T, D) points."}], "tier3_scientific_targets_FAIL_TO_PASS": [{"metric": "transition-state benchmark", "check_name": "tst_value", "tolerance_or_rule": "accessibility.py returns D for a = 3 Angstrom, Ea = 0.20 eV, T = 300 K equal to a^2 * nu * exp(-Ea/(kT)) evaluated independently in the test to 1e-6 relative.", "ground_truth_from_paper": "Eq. 10 and Fig. 5: D = a^2 * nu * exp(-Ea/(kT)) with nu = 1e12 Hz."}, {"metric": "RSD ordering with hop count", "check_name": "rsd_monotone_in_neff", "tolerance_or_rule": "Predicted RSD strictly decreases with Neff and satisfies RSD(50) > RSD(100) > RSD(150) > RSD(200); with the fitted A and B, RSD at Neff = 3200 is below 0.15.", "ground_truth_from_paper": "Results and Eq. 8: RSD 52, 38 and 32 percent for Neff = 50, 100, 150; about 28 percent at Neff = 200; about 10 percent at Neff = 3200."}, {"metric": "weighting improves activation energy", "check_name": "weighted_beats_unweighted", "tolerance_or_rule": "On a synthetic heteroscedastic dataset whose lowest-temperature points have 3x larger sigma_logD, the weighted Ea is within 5 percent of the generating value while the unweighted estimate deviates by more than 10 percent.", "ground_truth_from_paper": "Results 'Estimating errors of diffusional properties from Arrhenius relation' and Eq. 7 / Fig. 6: inverse square of the standard deviation of log(D) must be used as the weight."}], "tier2_physical_invariants_PASS_TO_PASS": [{"check_name": "variance_estimator_consistency", "deterministic_rule": "For independent synthetic runs sharing one true D, reported sD/Dtrue decreases monotonically with increasing sub-run length and lies in (0, 1]."}, {"check_name": "exact_arrhenius_recovery", "deterministic_rule": "For noiseless synthetic D(T) generated from known Ea and D0, the weighted regression recovers Ea and ln(D0) to 1e-6 relative."}, {"check_name": "log_error_definition", "deterministic_rule": "For every point the reported sigma_logD equals sD/D within 1e-9 relative."}]}, "expected_commit_artifacts": ["src/aimd_stats/variance.py", "src/aimd_stats/arrhenius.py", "src/aimd_stats/accessibility.py", "results/c5_variance_model.json", "results/c5_arrhenius.json", "results/c5_accessibility.json"]}, {"issue": {"title": "Aggregate all production trajectories into final diffusivity, error-bound and conductivity results", "issue_id": "ISSUE-06", "agent_prompt": "Run the analysis pipeline in aggregation mode over every production trajectory from the VASP AIMD campaign (LATP, Li10GeP2S12, cubic Li7La3Zr2O12) and from the LAMMPS classical LLZO run, and produce the project deliverables. For every run report material, engine, temperature, tracer diffusivity, its standard deviation, its relative standard deviation and the effective hop count, plus the fitting window actually used, in results/c6_diffusivity_table.csv with columns: material, engine, temperature_K, D_cm2_per_s, sigma_logD, rsd_percent, neff, window_low_angstrom2, window_high_ps. Refit the RSD-versus-effective-hops relation on the pooled AIMD plus classical MD data and store A, B, r2 and the number of contributing runs in results/c6_variance_fit.json. Perform the uncertainty-weighted Arrhenius analysis for each material and write results/c6_table1.csv with columns composition, Ea_eV, Ea_err_eV, sigma_300K_mS_per_cm, sigma_min_mS_per_cm, sigma_max_mS_per_cm. Report, per material, the minimum temperature that reaches the target statistical accuracy in results/c6_accessibility_report.json, and summarise in docs/c6_findings.md the ordering of the three materials by room-temperature conductivity, the reliability of each reported value, and the sampling conditions required to trust a diffusivity from short simulations.", "specification_boundary": {"must_specify_protocol": ["Values must come from the C4 engine applied to the C2 and C3 trajectories; no re-derivation with a different estimator.", "Arrhenius fits must be inverse-variance weighted in log(D); room-temperature conductivities are extrapolations of those fits via Nernst-Einstein.", "Error bounds on the extrapolated conductivity must be derived from the regression covariance, not assigned by hand.", "The variance law must be refitted on the pooled data using RSD = A/sqrt(Neff) + B."], "leave_open_implementation": ["Whether the classical MD points are pooled with AIMD points or reported separately in the fit, as long as both are reported.", "Table formatting, plotting libraries, and the reporting granularity of the accessibility analysis.", "Handling of runs that fail the statistical-adequacy gate."], "output_interface_contract": ["results/c6_diffusivity_table.csv with the exact column names above; D in cm^2/s, RSD in percent.", "results/c6_variance_fit.json with A, B, r2, n_runs.", "results/c6_table1.csv with Ea in eV and conductivities in mS/cm.", "results/c6_accessibility_report.json and docs/c6_findings.md."]}}, "commit_id": "C6", "commit_role": "data_analysis", "know_do_pair": {"know_probe_question": "Why can an extrapolated room-temperature conductivity be uncertain by an order of magnitude even when the Arrhenius fit looks excellent?", "expected_gap_hypothesis": "An agent can state that error propagates through the exponential, yet still report a single number without bounds or report bounds computed from fit residuals only, ignoring the propagated uncertainty of every diffusivity point.", "know_probe_reference_answer": "The slope and intercept of log(D) versus 1/T carry propagated uncertainty from each diffusivity point, and extrapolation over many inverse kelvin amplifies it through the exponential. Even for good fits, the resulting room-temperature conductivity bounds span roughly an order of magnitude."}, "parent_commits": ["C2", "C3", "C5"], "milestone_title": "Aggregation: variance law, weighted Arrhenius error bounds, room-temperature conductivity table", "paper_provenance": "Fig. 4 and Eq. 8-9 (pooled RSD-Neff fit including the classical MD LLZO point); Fig. 6 and Eq. 7 (weighted Arrhenius for LATP, LGPS, LLZO); Table 1 (Ea, extrapolated 300 K conductivity and its error bounds); Discussion and conclusion items 1-4; Fig. 5 (accessible ranges).", "base_commit_snapshot": {"hidden_from_agent": ["Original paper and SI", "pytest suite with Table 1 reference values and tolerances"], "inherited_from_parents": ["docs/problem_statement.md", "results/c1_setup_manifest.json", "results/c2_run_manifest.json", "results/c3_lammps_manifest.json", "src/aimd_stats/ engine, variance, arrhenius and accessibility modules", "results/c5_variance_model.json, c5_arrhenius.json, c5_accessibility.json"]}, "difficulty_and_compute": {"cognitive_level": "L2", "self_compute_tier": "T0_CPU_SECONDS", "workflow_topology": "linear_multi_step", "expert_time_estimate": "0.5-4h", "blocking_heavy_ancestors": ["C2"], "estimated_compute_resource": "1 CPU core, about 1-5 min to parse all trajectories and run the regressions", "cumulative_compute_tier_from_C0": "T4_HPC_DAYS", "standalone_runnable_from_C0_under_T1": false}, "verification_assertions": {"tier1_syntax_and_convergence": [{"check_name": "outputs_present_and_parse", "deterministic_rule": "All four output files exist, parse, contain the exact declared column/key names, and hold no NaN or empty fields."}, {"check_name": "coverage_of_runs", "deterministic_rule": "Every trajectory listed in results/c2_run_manifest.json and results/c3_lammps_manifest.json appears exactly once in results/c6_diffusivity_table.csv."}], "tier3_scientific_targets_FAIL_TO_PASS": [{"metric": "pooled variance law parameters", "check_name": "variance_law_parameters", "tolerance_or_rule": "3.0 <= A <= 4.0, 0.0 <= B <= 0.10, r2 >= 0.80, with n_runs >= 10 spanning both AIMD and classical MD.", "ground_truth_from_paper": "Eq. 8 and Fig. 4: fitted A = 3.43 and B = 0.04 for LLZO, LATP, LGPS and RbAg4I5, also holding for the long classical MD LLZO run."}, {"metric": "RSD reference points", "check_name": "rsd_reference_points", "tolerance_or_rule": "Model RSD at Neff = 50 in [0.45, 0.60], at Neff = 100 in [0.30, 0.45], at Neff = 200 in [0.20, 0.35].", "ground_truth_from_paper": "Results text: RSD of D of 52, 38 and 32 percent for Neff 50, 100, 150, and about 28 percent at Neff 200."}, {"metric": "activation energies", "check_name": "activation_energies", "tolerance_or_rule": "Ea within 0.05 eV of 0.25 (LATP), 0.21 (LGPS) and 0.06 eV of 0.26 (LLZO), and Ea_err_eV <= 0.05 for each.", "ground_truth_from_paper": "Table 1: LATP 0.25 +- 0.02 eV, LGPS 0.21 +- 0.01 eV, LLZO 0.26 +- 0.02 eV."}, {"metric": "room-temperature conductivity and ranking", "check_name": "sigma_300K_and_ranking", "tolerance_or_rule": "sigma_300K in [8, 26] mS/cm for LGPS, [0.4, 2.6] for LATP and [0.4, 2.2] for LLZO; sigma(LGPS) >= 5 * max(sigma(LATP), sigma(LLZO)); abs(log10(sigma(LATP)/sigma(LLZO))) <= 1.0; sigma_max/sigma_min <= 20 for every material.", "ground_truth_from_paper": "Table 1: LATP 1.2 [0.5, 2.5], LGPS 14.2 [8.1, 25.0], LLZO 1.1 [0.5, 2.1] mS/cm at 300 K."}], "tier2_physical_invariants_PASS_TO_PASS": [{"check_name": "reproducibility_with_upstream_engine", "deterministic_rule": "For every row, D_cm2_per_s equals the value recomputed by the C4 engine on the same trajectory within 1e-6 relative, and sigma_logD equals rsd_percent/100 within 1e-6 relative."}, {"check_name": "bounds_are_ordered", "deterministic_rule": "For every material sigma_min_mS_per_cm < sigma_300K_mS_per_cm < sigma_max_mS_per_cm and Ea_err_eV > 0."}, {"check_name": "conductivity_positive_and_physical", "deterministic_rule": "All diffusivities are positive, all activation energies lie in (0.05, 1.0) eV, and all reported conductivities are positive and finite."}]}, "expected_commit_artifacts": ["results/c6_diffusivity_table.csv", "results/c6_variance_fit.json", "results/c6_table1.csv", "results/c6_accessibility_report.json", "docs/c6_findings.md"]}], "repo_metadata": {"repo_id": "matrepo-2018-aimd-diffusion-statistics", "domain_tags": ["ab initio molecular dynamics", "solid-state ionics", "Li superionic conductors", "diffusivity", "Nernst-Einstein", "statistical error analysis", "VASP", "LAMMPS"], "paper_title": "Statistical variances of diffusional properties from ab initio molecular dynamics simulations", "publication_year": 2018, "missing_from_paper": ["AIMD supercell sizes and atom counts per material", "temperature ladder behind the Fig. 6 Arrhenius fits", "per-temperature AIMD durations and initial-velocity scheme", "VASP ENCUT/EDIFF/POTCAR details", "procedure used to order disordered Li site occupancy", "LAMMPS durations, temperatures and Adams-Rao potential parameters", "raw MSD and RSD data behind Figs. 3, 4 and 6", "number of non-overlapping segments used per material"], "exact_software_stack": ["VASP PAW-PBE (GGA) DFT and Born-Oppenheimer AIMD", "NVT Nose-Hoover thermostat, velocity-Verlet, 2 fs timestep", "LAMMPS classical MD of cubic LLZO (8 formula units) with Adams-Rao garnet potential", "Python analysis code (github.com/mogroupumd/aimd)"], "repo_compute_summary": {"filtering_notes": "Structure and input building, the analysis engine, and the variance/Arrhenius modeling run on a laptop in seconds to minutes; LAMMPS LLZO MD is workstation scale; the VASP AIMD temperature campaign and the final aggregation over it need HPC.", "compute_ranked_commit_buckets": {"hpc_required_T3_T4": ["C2", "C6"], "workstation_scale_T2": ["C3"], "immediately_runnable_T0_T1": ["C1", "C4", "C5"]}, "overall_full_reproduction_tier": "T4_HPC_DAYS"}, "public_external_assets": [{"asset_name": "AIMD analysis code", "source_type": "public_url", "verified_locator": "https://github.com/mogroupumd/aimd"}, {"asset_name": "Materials Project structures and relaxation parameters (LGPS, cubic LLZO)", "source_type": "public_database_query", "verified_locator": "materialsproject.org entries for Li10GeP2S12 and cubic Li7La3Zr2O12"}, {"asset_name": "ICSD structures (LGPS, cubic LLZO, RbAg4I5)", "source_type": "public_database_query", "verified_locator": "ICSD entries cited in Methods"}, {"asset_name": "Paper DOI", "source_type": "public_url", "verified_locator": "https://doi.org/10.1038/s41524-018-0074-y"}]}, "global_objective_mode3": {"initial_state_C0": {"files": ["docs/problem_statement.md"], "description": "Clean repository holding only the spoiler-free design doc. No trajectories, structures or precomputed results.", "problem_statement_md": {"title": "Statistical Reliability of Diffusional Properties Extracted from Ab Initio Molecular Dynamics", "scientific_objective": "Build and demonstrate a reproducible procedure that extracts tracer diffusivity D and ionic conductivity sigma from AIMD and classical MD trajectories of fast alkali-ion conductors with minimal fitting bias, and that quantifies the statistical uncertainty of D, of the activation energy Ea, and of the extrapolated room-temperature conductivity as a function of the number of diffusion events actually sampled. Deliverables: ordered simulation cells and production decks, production trajectories, a reusable analysis library, a variance law, uncertainty-weighted Arrhenius fits, and a final activation-energy and conductivity table with error bounds.", "mandatory_global_protocols": ["AIMD uses VASP PAW-PBE, non-spin-polarized, Gamma-point-only k-sampling, 2 fs timestep, NVT Nose-Hoover, velocity-Verlet, Born-Oppenheimer dynamics.", "Garnet classical MD uses LAMMPS, 2 fs, NVT Nose-Hoover, with the Adams and Rao garnet potential (J. Mater. Chem. 22, 1426 (2012)).", "D is the tracer diffusivity from the slope of MSD versus time interval via the Einstein relation with d = 3; sigma follows Nernst-Einstein. These definitions are not to be substituted.", "Statistical variance of D and sigma must be derived from the number of sampled diffusion events, never from the R^2 of the linear fit.", "Ea comes from Arrhenius fitting of log D versus 1/T with per-point statistical uncertainties used as regression weights."], "target_materials_and_states": ["Li1.33Ti1.67Al0.33(PO4)3 (LATP, NASICON type, from LiTi2(PO4)3 by Al substitution on Ti plus extra Li)", "Li10GeP2S12 (LGPS)", "Li7La3Zr2O12 cubic garnet (LLZO)", "RbAg4I5 (Ag+ conductor)", "High-temperature NVT solid-state diffusion in the fast-ion regime, no applied pressure"], "workspace_and_io_conventions": ["structures/ for CIF and POSCAR cells", "inputs/vasp/<material>/<T>K/ for INCAR, KPOINTS, POSCAR", "inputs/lammps/ for LAMMPS inputs and potential files", "trajectories/ for parsed per-run trajectories", "src/ for the analysis library", "results/ for JSON and CSV summaries", "Units: eV, Angstrom, fs and ps, cm^2/s for D, mS/cm for sigma"], "explicit_implementation_freedom": ["Crystal source may be ICSD, Materials Project, or explicit lattice plus Wyckoff construction.", "Supercell size, temperature ladder, segment length and Python library stack are agent judgment subject to minimum-image and statistics sanity checks.", "The ordering scheme for disordered mobile-ion sublattices is not prescribed, only charge neutrality and physical plausibility."]}}, "end_to_end_acceptance_criteria": ["Four ordered, charge-neutral simulation cells with physically correct mobile-ion site distances.", "Complete VASP AIMD decks and parsed trajectories from a multi-temperature campaign plus long LAMMPS LLZO MD.", "Relative standard deviation of D follows an inverse-square-root dependence on the effective number of sampled hops with a small constant offset.", "Arrhenius fits weighted by inverse variance yield Ea within about 0.02 eV of the paper values and room-temperature conductivity bounds within one order of magnitude.", "sigma(LGPS) is much larger than sigma(LATP) and sigma(LLZO), which are comparable."]}, "multi_horizon_eval_config": {"mode1_atomic_issues": {"full_commit_list": ["C1", "C2", "C3", "C4", "C5", "C6"], "lightweight_T0_T1_subset": ["C1", "C4", "C5"]}, "mode3_fullstack_readiness": {"required_compute_tier": "T4_HPC_DAYS", "estimated_wall_clock_budget": "Several thousand core-hours; roughly 4 to 8 weeks on a 128 to 256 core partition for the AIMD temperature campaign, hours for LAMMPS, seconds for analysis.", "required_evidence_checklist": ["structures/ with four ordered cells", "inputs/vasp/ decks for at least four temperatures per material", "trajectories/ from VASP AIMD and LAMMPS", "results/c6_diffusivity_table.csv with sigma_logD per run", "results/c6_variance_fit.json with A and B", "results/c6_table1.csv with Ea and sigma_300K bounds", "docs/c6_findings.md"]}, "mode2_progressive_sequence": {"ordered_dag_paths": [{"path_name": "lightweight_analysis_track", "ordered_issues": ["ISSUE-04", "ISSUE-05"], "max_compute_tier": "T1_WORKSTATION_MINUTES"}, {"path_name": "setup_and_classical_md_track", "ordered_issues": ["ISSUE-01", "ISSUE-03"], "max_compute_tier": "T2_WORKSTATION_HOURS"}, {"path_name": "full_reproduction_track", "ordered_issues": ["ISSUE-01", "ISSUE-04", "ISSUE-05", "ISSUE-02", "ISSUE-03", "ISSUE-06"], "max_compute_tier": "T4_HPC_DAYS"}], "soft_landing_policy": "On failure at commit Ck, log the horizon failure, inject the verified Ck artifact snapshot, and resume at Ck+1.", "cumulative_regression_checks": ["Charge neutrality and minimum interatomic distance of every cell", "PBC-unwrapped MSD is non-negative and linear in time for synthetic diffusion", "Nernst-Einstein identity between reported D and sigma", "Weighted Arrhenius regression recovers analytic Ea on noiseless synthetic data", "No NaN in any results JSON or CSV"]}}, "side_branch_debugging_cases": [{"branch_name": "debug/pbc-wrapping-msd-saturation", "agent_prompt": "Bug report for the analysis engine. When I run it on the long LATP trajectory, the MSD versus time-interval curve rises, then flattens and even turns slightly downward for lags beyond about a third of the run, and the fitted diffusivity shrinks systematically the longer the trajectory I feed it: a 100 ps slice gives a much larger D than the full run, and D keeps dropping as I add data. Nothing crashes and the fit diagnostics look fine. Short lags are unaffected. Please find and fix the defect in src/aimd_stats/, keep the same CLI and output schema, and prove the fix: add a self-check that runs a synthetic trajectory in which a set of particles is translated by more than one cell length over the run, and confirm the recovered mean squared displacement grows linearly in time with the correct slope. Rerun results/c4_engine_selftest.json and report the recovered D and relative error for both the translating and the diffusing synthetic cases.", "self_compute_tier": "T0_CPU_SECONDS", "branched_from_commit": "C4", "root_cause_explanation": "Diffusive displacements must be accumulated frame by frame with the minimum-image convention applied to each consecutive-frame step and then summed, producing a continuous unwrapped trajectory. Applying minimum-image to the end-to-end difference of wrapped coordinates aliases any displacement larger than half a cell back into the primary cell, so MSD saturates and the fitted slope, hence D, depends on the observation window.", "injected_scientific_flaw": "The displacement routine in src/aimd_stats/msd.py takes the plain difference of the stored (wrapped) fractional or Cartesian coordinates and then applies a minimum-image correction to the total displacement, so an ion that diffuses more than half a cell over a long lag is recorded as moving backwards.", "fix_verification_FAIL_TO_PASS": ["A synthetic trajectory translated uniformly by 1.7 cell lengths recovers D matching the analytic value within 1 percent, and the recovered MSD is linear in lag with R^2 >= 0.999.", "No consecutive-frame displacement in the analyzed trajectory exceeds half the minimum cell height after unwrapping.", "For the diffusive synthetic reference case, recovered D from a trajectory truncated to one third of the full length agrees with the full-length D within 5 percent.", "MSD(Delta_t) is non-decreasing for a uniformly translating system, and the engine's reported per-axis diffusion coefficient scales as expected with the number of dimensions."]}, {"branch_name": "debug/unweighted-arrhenius-fit", "agent_prompt": "Bug report for the Arrhenius module. The activation energy of my LATP series keeps drifting every time I change the dataset: dropping the two coolest runs lowers Ea noticeably, adding one more cool run pushes it up beyond the accepted range, while the reported error bar stays tiny (a few meV) and the fit R^2 is 0.999. The same points also show large scatter in the per-run relative standard deviation, and the extrapolated room-temperature conductivity changes by more than a factor of three depending on which low-temperature runs I keep. The variance module reports sensible per-point uncertainties, so I believe the regression is not using them. Fix the fitting path in src/aimd_stats/arrhenius.py so the reported activation energy, prefactor and extrapolated conductivity bounds are statistically defensible, keep the existing output schema, and demonstrate with a checklist run that a point with a large uncertainty no longer dominates the slope.", "self_compute_tier": "T1_WORKSTATION_MINUTES", "branched_from_commit": "C5", "root_cause_explanation": "The Arrhenius regression must be a weighted least squares fit of log(D) versus 1/T using the inverse square of the standard deviation of log(D) as the weight for each point, and the errors of the activation energy and of the extrapolated conductivity must be propagated from that weighted fit covariance. Uniform-weight regression lets the sparsely sampled, high-variance low-temperature points control the slope and produces error bars derived from residuals rather than from the sampling statistics of each diffusivity.", "injected_scientific_flaw": "arrhenius.py calls an ordinary least squares line fit on log(D) versus 1/T with uniform weights and estimates the parameter errors from the residuals of that same fit, so the low-temperature points with the largest statistical variance dominate the slope and the reported bounds are far too small.", "fix_verification_FAIL_TO_PASS": ["For a synthetic dataset generated with known Ea and D0 and heteroscedastic errors (lowest-temperature sigma_logD three times larger), the weighted fit returns Ea within 5 percent of the generating value while an unweighted fit on the same data deviates by more than 10 percent.", "Reported Ea_err_eV grows when the noisiest low-temperature points are included, and the reported sigma_300K bounds widen accordingly, instead of staying near a few meV.", "Removing the two coolest runs changes the weighted Ea by less than 5 percent, whereas the unweighted estimate shifts by more than 10 percent.", "For noiseless synthetic D(T), the weighted fit still recovers Ea and ln(D0) to 1e-6 relative, confirming the fix does not bias the exact case."]}], "software_engineering_translation_guide": "Read this repository as a codebase split into small services. docs/problem_statement.md (C0) is the architecture spec: it names the inputs, the non-negotiable interfaces and the directory layout, nothing else. Each commit is one pull request. The commit DAG replaces a linear task list because some PRs are independent: the analysis library and the statistical model branch directly off C0 like a shared utility package with its own unit tests, while the expensive AIMD campaign and the LAMMPS run branch off the setup PR in parallel, so nobody waits weeks for HPC work before writing code. Compute tiers are cost estimates of a single PR (self) versus the whole build from scratch (cumulative); filter on cumulative tier to pick what runs on a laptop today. Specification boundaries act like an API contract: fixed function signatures, file paths, JSON keys and units are the contract your tests assert on, whereas internals, libraries and design choices stay free. The test gates are exactly CI: syntax and format checks, invariant/regression checks that must always pass, and acceptance criteria that only pass once the scientific target is actually met."};
+const AUDIT = {"is_acyclic": true, "missing_parents": [], "invalid_tiers": [], "tbd_hits": [], "phantom_c0_files": [], "commit_count": 6, "debug_count": 2, "all_passed": true};
+
+const ROLE_LABELS = {
+  initial_state: "设计规范起点",
+  structure_generation: "结构建模",
+  simulation_setup_validation: "输入配置与校验",
+  production_simulation: "生产模拟",
+  data_analysis: "轨迹分析与汇总",
+  analytical_modeling: "理论与统计建模",
+  side_branch_debug: "故障调试支线"
+};
+
+function tierClass(t) {
+  if (!t) return "t-sky";
+  if (t.startsWith("T0") || t.startsWith("T1")) return "t-green";
+  if (t.startsWith("T2")) return "t-amber";
+  return "t-rose";
+}
+
+function tierShort(t) {
+  if (!t) return "-";
+  const map = {
+    T0_CPU_SECONDS: "T0 秒级CPU",
+    T1_WORKSTATION_MINUTES: "T1 分钟级",
+    T2_WORKSTATION_HOURS: "T2 工作站小时",
+    T3_CLUSTER_HOURS: "T3 集群小时",
+    T4_HPC_DAYS: "T4 HPC多天"
+  };
+  return map[t] || t;
+}
+
+function esc(s) {
+  return String(s == null ? "" : s)
+    .replace(/&/g, "&amp;").replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+
+const NODES = {};
+const c0Obj = (DAG_DATA.global_objective_mode3 || {}).initial_state_C0 || {};
+NODES["C0"] = {
+  id: "C0", kind: "c0", role: "initial_state", parents: [],
+  title: (c0Obj.problem_statement_md || {}).title || "初始仓库 C0 (docs/problem_statement.md)",
+  self_tier: "T0_CPU_SECONDS", cum_tier: "T0_CPU_SECONDS",
+  raw: DAG_DATA.global_objective_mode3 || {}
+};
+
+for (const c of (DAG_DATA.commit_dag || [])) {
+  const dc = c.difficulty_and_compute || {};
+  NODES[c.commit_id] = {
+    id: c.commit_id, kind: "commit", role: c.commit_role || "commit",
+    parents: c.parent_commits || ["C0"], title: c.milestone_title || c.commit_id,
+    self_tier: dc.self_compute_tier || "", cum_tier: dc.cumulative_compute_tier_from_C0 || "",
+    blocking: dc.blocking_heavy_ancestors || [], raw: c
+  };
+}
+
+for (let i = 0; i < (DAG_DATA.side_branch_debugging_cases || []).length; i++) {
+  const d = DAG_DATA.side_branch_debugging_cases[i];
+  const id = d.branch_name || ("debug-" + (i + 1));
+  NODES[id] = {
+    id, kind: "debug", role: "side_branch_debug",
+    parents: d.branched_from_commit ? [d.branched_from_commit] : ["C0"],
+    title: d.branch_name || ("Debug Case " + (i + 1)),
+    self_tier: d.self_compute_tier || "T0_CPU_SECONDS",
+    cum_tier: d.self_compute_tier || "T0_CPU_SECONDS", raw: d
+  };
+}
+
+const DEPTH = { C0: 0 };
+function getDepth(id, seen = new Set()) {
+  if (DEPTH[id] != null) return DEPTH[id];
+  if (seen.has(id)) return 1;
+  seen.add(id);
+  const n = NODES[id];
+  if (!n || !n.parents.length) { DEPTH[id] = 0; return 0; }
+  let maxP = 0;
+  for (const p of n.parents) if (NODES[p]) maxP = Math.max(maxP, getDepth(p, seen));
+  DEPTH[id] = maxP + 1;
+  return DEPTH[id];
+}
+Object.keys(NODES).forEach(id => getDepth(id));
+
+let selectedId = "C0";
+let activeTab = 0;
+let activeFilter = "all";
+let zoomScale = 1.0;
+
+function renderHeader() {
+  const meta = DAG_DATA.repo_metadata || {};
+  const cs = meta.repo_compute_summary || {};
+  const b = cs.compute_ranked_commit_buckets || {};
+  const t01 = b.immediately_runnable_T0_T1 || [];
+  const t2 = b.workstation_scale_T2 || [];
+  const t34 = b.hpc_required_T3_T4 || [];
+
+  document.getElementById("header").innerHTML = `
+    <div class="header-top">
+      <div>
+        <span class="repo-badge">Research-as-Repo · ${esc(meta.repo_id || "dag")} · ${esc(meta.publication_year || "")}</span>
+        <h1>${esc(meta.paper_title || "Untitled Paper")}</h1>
+        <p class="subtitle">${esc(cs.filtering_notes || "")}</p>
+      </div>
+      <div class="audit-bar">
+        <span class="pill ${AUDIT.all_passed ? "pill-ok" : "pill-warn"}">${AUDIT.all_passed ? "✓ 自动审计全通" : "⚠ 需复核"}</span>
+        <span class="pill ${AUDIT.is_acyclic ? "pill-ok" : "pill-err"}">${AUDIT.is_acyclic ? "✓ 无环 DAG" : "✗ 存在环"}</span>
+        <span class="pill ${AUDIT.phantom_c0_files.length === 0 ? "pill-ok" : "pill-err"}">${AUDIT.phantom_c0_files.length === 0 ? "✓ 零幽灵 C0" : "✗ C0 含虚构文件"}</span>
+        <span class="pill pill-info">${AUDIT.commit_count} 主线 Commit · ${AUDIT.debug_count} Debug 支线</span>
+        <button class="btn-sm" onclick="toggleJsonModal(true)">查看 / 导出纯净 JSON</button>
+      </div>
+    </div>
+    <div class="summary-grid">
+      <div class="summary-card">
+        <div class="k">🟢 立即可跑 (T0–T1)</div>
+        <div class="v">${t01.length ? esc(t01.join(", ")) : "无"} <span style="color:var(--muted);font-weight:400;font-size:12px">(${t01.length} 主线 + ${AUDIT.debug_count} Debug)</span></div>
+      </div>
+      <div class="summary-card">
+        <div class="k">🟡 工作站级 (T2)</div>
+        <div class="v">${t2.length ? esc(t2.join(", ")) : "无"}</div>
+      </div>
+      <div class="summary-card">
+        <div class="k">🔴 HPC 多节点级 (T3–T4)</div>
+        <div class="v">${t34.length ? esc(t34.join(", ")) : "无"} <span style="color:var(--muted);font-weight:400;font-size:12px">(总档位: ${esc(tierShort(cs.overall_full_reproduction_tier))})</span></div>
+      </div>
+      <div class="summary-card">
+        <div class="k">📋 论文缺失可复现细节</div>
+        <div class="v">${(meta.missing_from_paper || []).length} 项 <span style="color:var(--muted);font-weight:400;font-size:12px">(点击 C0 查看明细)</span></div>
+      </div>
+    </div>
+    <div class="stack-tags">
+      ${(meta.exact_software_stack || []).map(s => `<span class="stack-tag">⚙ ${esc(s)}</span>`).join("")}
+    </div>
+  `;
+}
+
+function getFilterDefs() {
+  const mhe = DAG_DATA.multi_horizon_eval_config || {};
+  const m1 = (mhe.mode1_atomic_issues || {}).lightweight_T0_T1_subset || [];
+  const paths = (mhe.mode2_progressive_sequence || {}).ordered_dag_paths || [];
+  const issueToCommit = {};
+  for (const c of (DAG_DATA.commit_dag || [])) {
+    if (c.issue && c.issue.issue_id) issueToCommit[c.issue.issue_id] = c.commit_id;
+  }
+  const defs = [
+    { key: "all", label: `全部节点 (${Object.keys(NODES).length})`, ids: null },
+    { key: "mode1_light", label: `Mode 1 轻量原子集 (${m1.join(",")})`, ids: new Set(["C0", ...m1]) },
+    { key: "debug_only", label: `Debug 故障支线 (${AUDIT.debug_count})`, ids: new Set(Object.values(NODES).filter(n => n.kind === "debug").flatMap(n => [n.id, ...n.parents])) }
+  ];
+  paths.forEach((p, idx) => {
+    const cids = (p.ordered_issues || []).map(iid => issueToCommit[iid] || iid);
+    defs.push({
+      key: "mode2_" + idx,
+      label: `Mode 2 · ${p.path_name} (${tierShort(p.max_compute_tier)})`,
+      ids: new Set(["C0", ...cids])
+    });
+  });
+  return defs;
+}
+
+function renderFilters() {
+  const defs = getFilterDefs();
+  document.getElementById("filterBar").innerHTML =
+    `<span class="filter-label">视角筛选：</span>` +
+    defs.map(d => `<button class="filter-btn ${activeFilter === d.key ? "active" : ""}" onclick="setFilter('${esc(d.key)}')">${esc(d.label)}</button>`).join("");
+}
+
+function setFilter(key) { activeFilter = key; renderFilters(); renderDag(); }
+
+function renderDag() {
+  const defs = getFilterDefs();
+  const activeDef = defs.find(d => d.key === activeFilter) || defs[0];
+  const visibleSet = activeDef.ids;
+
+  const cols = {};
+  for (const n of Object.values(NODES)) {
+    const col = DEPTH[n.id] || 0;
+    if (!cols[col]) cols[col] = [];
+    cols[col].push(n);
+  }
+  const colKeys = Object.keys(cols).map(Number).sort((a, b) => a - b);
+  for (const ck of colKeys) {
+    cols[ck].sort((a, b) => (a.kind !== b.kind ? (a.kind === "debug" ? 1 : -1) : a.id.localeCompare(b.id)));
+  }
+
+  const COL_W = 290, NODE_W = 230, NODE_H = 116, ROW_GAP = 28, TOP_PAD = 36, LEFT_PAD = 18;
+  const pos = {};
+  let maxH = 440;
+  for (const ck of colKeys) {
+    cols[ck].forEach((n, idx) => {
+      const x = LEFT_PAD + ck * COL_W;
+      const y = TOP_PAD + idx * (NODE_H + ROW_GAP);
+      pos[n.id] = { x, y };
+      maxH = Math.max(maxH, y + NODE_H + 40);
+    });
+  }
+  const totalW = LEFT_PAD + colKeys.length * COL_W + 40;
+  const canvas = document.getElementById("dagCanvas");
+  canvas.style.width = totalW + "px";
+  canvas.style.height = maxH + "px";
+  canvas.style.transform = `scale(${zoomScale})`;
+
+  let svgHtml = `
+    <defs>
+      <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#64748b"/></marker>
+      <marker id="arrow-hi" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#38bdf8"/></marker>
+      <marker id="arrow-dbg" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#a855f7"/></marker>
+    </defs>
+  `;
+
+  for (const n of Object.values(NODES)) {
+    const to = pos[n.id];
+    if (!to) continue;
+    for (const pid of n.parents) {
+      const from = pos[pid];
+      if (!from) continue;
+      const x1 = from.x + NODE_W, y1 = from.y + NODE_H / 2, x2 = to.x, y2 = to.y + NODE_H / 2;
+      const dx = Math.max(40, (x2 - x1) * 0.45);
+      const isHi = (selectedId === n.id || selectedId === pid);
+      const isDim = visibleSet && (!visibleSet.has(n.id) || !visibleSet.has(pid));
+      const stroke = n.kind === "debug" ? "#a855f7" : (isHi ? "#38bdf8" : "#475569");
+      const marker = n.kind === "debug" ? "url(#arrow-dbg)" : (isHi ? "url(#arrow-hi)" : "url(#arrow)");
+      const dash = n.kind === "debug" ? "6,4" : "";
+      svgHtml += `<path d="M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}" fill="none" stroke="${stroke}" stroke-width="${isHi ? 2.4 : 1.6}" ${dash ? `stroke-dasharray="${dash}"` : ""} opacity="${isDim ? 0.16 : 0.9}" marker-end="${marker}"/>`;
+    }
+  }
+
+  let nodesHtml = "";
+  for (const ck of colKeys) {
+    nodesHtml += `<div class="col-label" style="left:${LEFT_PAD + ck * COL_W}px">${ck === 0 ? "COL 0 · 设计起点 C0" : `COL ${ck} · 第 ${ck} 层任务`}</div>`;
+  }
+  for (const n of Object.values(NODES)) {
+    const p = pos[n.id];
+    const isSel = selectedId === n.id;
+    const isDim = visibleSet && !visibleSet.has(n.id);
+    const kindCls = n.kind === "c0" ? "node-c0" : (n.kind === "debug" ? "node-debug" : "");
+    const blockBadge = (n.blocking && n.blocking.length) ? `<span class="tier-chip t-rose">⛓ 阻塞:${esc(n.blocking.join(","))}</span>` : "";
+    nodesHtml += `
+      <div class="dag-node ${kindCls} ${isSel ? "selected" : ""} ${isDim ? "dimmed" : ""}"
+           style="left:${p.x}px; top:${p.y}px; height:${NODE_H}px" onclick="selectNode('${esc(n.id)}')">
+        <div class="node-top">
+          <span class="node-id" title="${esc(n.id)}">${n.kind === "debug" ? "🐛 " : ""}${esc(n.id)}</span>
+          <span class="node-role">${esc(ROLE_LABELS[n.role] || n.role)}</span>
+        </div>
+        <div class="node-title">${esc(n.title)}</div>
+        <div class="tier-row">
+          <span class="tier-chip ${n.kind === "debug" ? "t-purple" : tierClass(n.self_tier)}">单步 ${esc(tierShort(n.self_tier))}</span>
+          ${n.kind === "commit" && n.cum_tier !== n.self_tier ? `<span class="tier-chip ${tierClass(n.cum_tier)}">累计 ${esc(tierShort(n.cum_tier))}</span>` : ""}
+          ${blockBadge}
+        </div>
+      </div>
+    `;
+  }
+  canvas.innerHTML = `<svg class="dag-svg" width="${totalW}" height="${maxH}">${svgHtml}</svg>${nodesHtml}`;
+}
+
+function selectNode(id) { selectedId = id; activeTab = 0; renderDag(); renderInspector(); }
+function setTab(i) { activeTab = i; renderInspector(); }
+function copyText(text) { navigator.clipboard.writeText(text).then(() => alert("已复制到剪贴板！")); }
+
+function renderInspector() {
+  const n = NODES[selectedId] || NODES["C0"];
+  document.getElementById("inspectorTitle").textContent = `${n.id} · ${n.title}`;
+  document.getElementById("inspectorBadges").innerHTML = `
+    <span class="pill ${n.kind === "debug" ? "pill-purple" : (n.self_tier.startsWith("T0") || n.self_tier.startsWith("T1") ? "pill-ok" : (n.self_tier.startsWith("T2") ? "pill-warn" : "pill-err"))}">
+      ${esc(tierShort(n.self_tier))}
+    </span>
+  `;
+  const tabsEl = document.getElementById("inspectorTabs");
+  const bodyEl = document.getElementById("inspectorBody");
+
+  if (n.kind === "c0") {
+    const tabs = ["设计规范 (problem_statement.md)", "隐藏验收标准", "论文缺失项与公开资源"];
+    tabsEl.innerHTML = tabs.map((t, i) => `<div class="tab ${activeTab === i ? "active" : ""}" onclick="setTab(${i})">${t}</div>`).join("");
+    const c0 = n.raw.initial_state_C0 || {}, ps = c0.problem_statement_md || {}, meta = DAG_DATA.repo_metadata || {};
+    if (activeTab === 0) {
+      bodyEl.innerHTML = `
+        <div class="section-box"><div class="section-title">初始仓库文件（零幽灵）</div><div class="mono">${(c0.files || []).map(f => "📄 " + esc(f)).join(" &nbsp; ")}</div><p style="font-size:12.5px;color:var(--muted);margin:6px 0 0">${esc(c0.description || "")}</p></div>
+        <div class="section-box"><div class="section-title">科研总目标 (Scientific Objective)</div><p style="margin:0;font-size:13px">${esc(ps.scientific_objective || "")}</p></div>
+        <div class="section-box"><div class="section-title">目标材料体系与状态</div><ul class="clean">${(ps.target_materials_and_states || []).map(x => `<li>${esc(x)}</li>`).join("")}</ul></div>
+        <div class="section-box"><div class="section-title">全局强制协议</div><ul class="clean">${(ps.mandatory_global_protocols || []).map(x => `<li>${esc(x)}</li>`).join("")}</ul></div>
+        <div class="section-box"><div class="section-title">目录约定 & 实现自由度</div><ul class="clean">${(ps.workspace_and_io_conventions || []).map(x => `<li><b>目录/单位：</b>${esc(x)}</li>`).join("")}</ul><hr style="border:none;border-top:1px solid var(--border);margin:8px 0"><ul class="clean">${(ps.explicit_implementation_freedom || []).map(x => `<li><b>自由度：</b>${esc(x)}</li>`).join("")}</ul></div>
+      `;
+    } else if (activeTab === 1) {
+      bodyEl.innerHTML = `<div class="section-box"><div class="section-title">Mode 3 隐藏端到端验收标准 (${(n.raw.end_to_end_acceptance_criteria || []).length} 条)</div><ul class="clean">${(n.raw.end_to_end_acceptance_criteria || []).map(x => `<li>${esc(x)}</li>`).join("")}</ul></div>`;
+    } else {
+      bodyEl.innerHTML = `
+        <div class="section-box"><div class="section-title">论文缺失的可复现细节 (${(meta.missing_from_paper || []).length} 项)</div><ul class="clean">${(meta.missing_from_paper || []).map(x => `<li>${esc(x)}</li>`).join("")}</ul></div>
+        <div class="section-box"><div class="section-title">已验证公开外部资源</div><ul class="clean">${(meta.public_external_assets || []).map(a => `<li><b>${esc(a.asset_name)}</b> [${esc(a.source_type)}]: <span class="mono">${esc(a.verified_locator)}</span></li>`).join("")}</ul></div>
+      `;
+    }
+    return;
+  }
+
+  if (n.kind === "commit") {
+    const c = n.raw, issue = c.issue || {}, sb = issue.specification_boundary || {}, va = c.verification_assertions || {}, kd = c.know_do_pair || {}, dc = c.difficulty_and_compute || {}, snap = c.base_commit_snapshot || {};
+    const tabs = ["题干 & 三区边界", "三层验证门禁 (pytest)", "Know-Do & 算力剖析"];
+    tabsEl.innerHTML = tabs.map((t, i) => `<div class="tab ${activeTab === i ? "active" : ""}" onclick="setTab(${i})">${t}</div>`).join("");
+    if (activeTab === 0) {
+      window.__currentPrompt = issue.agent_prompt || "";
+      bodyEl.innerHTML = `
+        <div class="section-box"><div class="section-title"><span>发给被测 Agent 的题干 (${esc(issue.issue_id || "")} · 零剧透)</span><button class="btn-sm" onclick="copyText(window.__currentPrompt)">复制题干</button></div><pre class="prompt-pre">${esc(issue.agent_prompt || "")}</pre></div>
+        <div class="section-box zone-1"><div class="section-title" style="color:#fb7185">Zone 1 · 必锁协议 (Must Specify Protocol)</div><ul class="clean">${(sb.must_specify_protocol || []).map(x => `<li>${esc(x)}</li>`).join("")}</ul></div>
+        <div class="section-box zone-2"><div class="section-title" style="color:#34d399">Zone 2 · 留白自由度 (Leave Open Implementation)</div><ul class="clean">${(sb.leave_open_implementation || []).map(x => `<li>${esc(x)}</li>`).join("")}</ul></div>
+        <div class="section-box zone-3"><div class="section-title" style="color:#7dd3fc">Zone 3 · 输出接口契约 (Output Interface Contract)</div><ul class="clean">${(sb.output_interface_contract || []).map(x => `<li>${esc(x)}</li>`).join("")}</ul></div>
+        <div class="section-box"><div class="section-title">预期产物 & 上下游隔离</div><div style="font-size:12.5px;margin-bottom:5px"><b>上游父提交：</b><span class="mono">${esc((c.parent_commits || []).join(", "))}</span></div><div style="font-size:12.5px;margin-bottom:5px"><b>继承文件：</b><span class="mono">${esc((snap.inherited_from_parents || []).join(" | "))}</span></div><div style="font-size:12.5px;margin-bottom:5px"><b>预期交付物：</b><span class="mono">${esc((c.expected_commit_artifacts || []).join(" | "))}</span></div><div style="font-size:12.5px;color:var(--muted)"><b>对 Agent 隐藏：</b>${esc((snap.hidden_from_agent || []).join(" | "))}</div></div>
+      `;
+    } else if (activeTab === 1) {
+      const t1 = va.tier1_syntax_and_convergence || [], t2 = va.tier2_physical_invariants_PASS_TO_PASS || [], t3 = va.tier3_scientific_targets_FAIL_TO_PASS || [];
+      bodyEl.innerHTML = `
+        <div class="section-box"><div class="section-title">Tier 1 · 语法与跑通校验 (${t1.length})</div>${t1.map(a => `<div class="assertion-card"><div class="assertion-name">✓ ${esc(a.check_name)}</div><div>${esc(a.deterministic_rule)}</div></div>`).join("")}</div>
+        <div class="section-box"><div class="section-title" style="color:#34d399">Tier 2 · 物理不变量与回归 (PASS_TO_PASS · ${t2.length})</div>${t2.map(a => `<div class="assertion-card"><div class="assertion-name">🛡 ${esc(a.check_name)}</div><div>${esc(a.deterministic_rule)}</div></div>`).join("")}</div>
+        <div class="section-box"><div class="section-title" style="color:#fbbf24">Tier 3 · 科研真值目标 (FAIL_TO_PASS · ${t3.length})</div>${t3.map(a => `<div class="assertion-card"><div class="assertion-name">🎯 ${esc(a.check_name)} <span style="color:var(--muted);font-weight:400">(${esc(a.metric)})</span></div><div><b>验收规则：</b>${esc(a.tolerance_or_rule)}</div><div class="assertion-meta"><b>论文真值出处：</b>${esc(a.ground_truth_from_paper)}</div></div>`).join("")}</div>
+      `;
+    } else {
+      bodyEl.innerHTML = `
+        <div class="section-box"><div class="section-title">双维算力与难度画像</div><ul class="clean"><li><b>论文出处：</b>${esc(c.paper_provenance || "-")}</li><li><b>认知难度 / 拓扑 / 专家耗时：</b>${esc(dc.cognitive_level)} / ${esc(dc.workflow_topology)} / ${esc(dc.expert_time_estimate)}</li><li><b>单步算力 (self)：</b><span class="mono">${esc(dc.self_compute_tier)}</span></li><li><b>累计算力 (cumulative)：</b><span class="mono">${esc(dc.cumulative_compute_tier_from_C0)}</span></li><li><b>算力估算：</b>${esc(dc.estimated_compute_resource || "-")}</li><li><b>阻塞重算力祖先：</b>${(dc.blocking_heavy_ancestors || []).length ? esc(dc.blocking_heavy_ancestors.join(", ")) : "无（可轻量直接运行）"}</li></ul></div>
+        <div class="section-box"><div class="section-title" style="color:#d8b4fe">Know-Do 知行对比探针</div><div style="font-size:13px;margin-bottom:8px"><b>❓ Know 概念题：</b>${esc(kd.know_probe_question || "-")}</div><div style="font-size:13px;margin-bottom:8px"><b>✅ 参考答案：</b>${esc(kd.know_probe_reference_answer || "-")}</div><div style="font-size:12.5px;color:var(--muted)"><b>⚡ 预期知行鸿沟：</b>${esc(kd.expected_gap_hypothesis || "-")}</div></div>
+      `;
+    }
+    return;
+  }
+
+  const d = n.raw;
+  const tabs = ["现象报错单（给 Agent 看）", "隐藏注入缺陷与根因", "修复验收门禁 (FAIL_TO_PASS)"];
+  tabsEl.innerHTML = tabs.map((t, i) => `<div class="tab ${activeTab === i ? "active" : ""}" onclick="setTab(${i})">${t}</div>`).join("");
+  if (activeTab === 0) {
+    window.__currentPrompt = d.agent_prompt || "";
+    bodyEl.innerHTML = `
+      <div class="section-box"><div class="section-title"><span>🐛 症状报错题干（零根因提示）</span><button class="btn-sm" onclick="copyText(window.__currentPrompt)">复制题干</button></div><pre class="prompt-pre">${esc(d.agent_prompt || "")}</pre></div>
+      <div class="section-box"><div class="section-title">分支元信息</div><ul class="clean"><li><b>分叉基线提交：</b><span class="mono">${esc(d.branched_from_commit)}</span></li><li><b>自身算力档位：</b><span class="mono">${esc(d.self_compute_tier)}</span></li></ul></div>
+    `;
+  } else if (activeTab === 1) {
+    bodyEl.innerHTML = `
+      <div class="section-box zone-1"><div class="section-title" style="color:#fb7185">人工注入的科学/代码缺陷（对 Agent 隐藏）</div><p style="margin:0;font-size:13px">${esc(d.injected_scientific_flaw || "")}</p></div>
+      <div class="section-box zone-3"><div class="section-title">真实物理/计算根因（对 Agent 隐藏）</div><p style="margin:0;font-size:13px">${esc(d.root_cause_explanation || "")}</p></div>
+    `;
+  } else {
+    const checks = d.fix_verification_FAIL_TO_PASS || [];
+    bodyEl.innerHTML = `<div class="section-box"><div class="section-title" style="color:#34d399">修复验证门禁 (${checks.length} 条)</div>${checks.map((ch, idx) => `<div class="assertion-card"><div class="assertion-name">✓ fix_check_${idx + 1}</div><div>${esc(ch)}</div></div>`).join("")}</div>`;
+  }
+}
+
+function renderBottom() {
+  const mhe = DAG_DATA.multi_horizon_eval_config || {}, m2 = mhe.mode2_progressive_sequence || {}, m3 = mhe.mode3_fullstack_readiness || {}, guide = DAG_DATA.software_engineering_translation_guide || "";
+  document.getElementById("bottomGrid").innerHTML = `
+    <div class="card"><div class="card-head"><h2>多视野考法编排 (Mode 1 / 2 / 3)</h2></div><div class="inspector-body" style="max-height:none">
+      <div class="section-box"><div class="section-title">Mode 2 渐进式轨道 & 软着陆策略</div><ul class="clean">${(m2.ordered_dag_paths || []).map(p => `<li><b>${esc(p.path_name)}</b> [${esc(tierShort(p.max_compute_tier))}]: <span class="mono">${esc((p.ordered_issues || []).join(" → "))}</span></li>`).join("")}</ul><p style="font-size:12.5px;color:var(--muted);margin:8px 0 0"><b>软着陆策略：</b>${esc(m2.soft_landing_policy || "")}</p></div>
+      <div class="section-box"><div class="section-title">Mode 3 全量复现预算与必交证据</div><p style="font-size:12.5px;margin:0 0 6px"><b>算力预算 (${esc(m3.required_compute_tier)})：</b>${esc(m3.estimated_wall_clock_budget || "")}</p><ul class="clean">${(m3.required_evidence_checklist || []).map(e => `<li>${esc(e)}</li>`).join("")}</ul></div>
+    </div></div>
+    <div class="card"><div class="card-head"><h2>Part 2 · 软件工程类比导读（零材料背景友好）</h2></div><div class="inspector-body" style="max-height:none">
+      <div class="section-box"><div class="section-title">Software-Engineering Translation Guide</div><pre class="prompt-pre">${esc(guide)}</pre></div>
+      <div class="section-box"><div class="section-title">累计回归检查项 (${(m2.cumulative_regression_checks || []).length} 条)</div><ul class="clean">${(m2.cumulative_regression_checks || []).map(c => `<li>${esc(c)}</li>`).join("")}</ul></div>
+    </div></div>
+  `;
+}
+
+function zoomDag(delta) { zoomScale = Math.min(1.5, Math.max(0.55, +(zoomScale + delta).toFixed(2))); document.getElementById("zoomPct").textContent = Math.round(zoomScale * 100) + "%"; document.getElementById("dagCanvas").style.transform = `scale(${zoomScale})`; }
+function resetZoom() { zoomScale = 1.0; document.getElementById("zoomPct").textContent = "100%"; document.getElementById("dagCanvas").style.transform = "scale(1)"; }
+function toggleJsonModal(open) { const m = document.getElementById("jsonModal"); if (open) { document.getElementById("rawJsonPre").textContent = JSON.stringify(DAG_DATA, null, 2); m.classList.add("open"); } else m.classList.remove("open"); }
+function copyFullJson() { copyText(JSON.stringify(DAG_DATA, null, 2)); }
+function downloadJson() { const blob = new Blob([JSON.stringify(DAG_DATA, null, 2)], { type: "application/json" }); const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = ((DAG_DATA.repo_metadata || {}).repo_id || "dag") + ".json"; a.click(); }
+
+renderHeader(); renderFilters(); renderDag(); renderInspector(); renderBottom();
+</script>
+</body>
+</html>
