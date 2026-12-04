@@ -467,3 +467,58 @@ def test_registry_loads_every_question(dag, tmp_path):
         capture_output=True, text=True, encoding="utf-8", check=True,
     )
     assert json.loads(result.stdout) == sorted(summary["exported_ids"]), result.stderr
+
+
+def test_runtime_accepts_json_array_and_audit_catches_potcar_and_drift(tmp_path, monkeypatch):
+    import json
+    from mkb.spaces import dag_mab_runtime
+    from mkb.spaces.dag_html import audit_dag
+
+    # 1. JSON array output (like ALIGNN C5 ablation records) must pass
+    res_dir = tmp_path / "results"
+    res_dir.mkdir()
+    ablation = res_dir / "ablation.json"
+    ablation.write_text(json.dumps([
+        {"alignn_layers": 1, "gcn_layers": 1, "val_mae": 0.05},
+        {"alignn_layers": 2, "gcn_layers": 2, "val_mae": 0.04},
+        {"alignn_layers": 4, "gcn_layers": 4, "val_mae": 0.033},
+        {"alignn_layers": 0, "gcn_layers": 4, "val_mae": 0.06},
+    ]), encoding="utf-8")
+    monkeypatch.setenv("MAT_BENCH_WORKSPACE", str(tmp_path))
+    dag_mab_runtime.check_json_schema_and_finiteness({
+        "results/ablation.json": (["alignn_layers", "val_mae"], ["alignn_layers", "val_mae"]),
+    })
+
+    # 2. audit_dag catches POTCAR and cross-commit filename drift
+    bad_dag = {
+        "global_objective_mode3": {"initial_state_C0": {"files": ["docs/problem_statement.md"]}},
+        "commit_dag": [
+            {
+                "commit_id": "C1",
+                "parent_commits": ["C0"],
+                "difficulty_and_compute": {
+                    "self_compute_tier": "T0_CPU_SECONDS",
+                    "cumulative_compute_tier_from_C0": "T0_CPU_SECONDS",
+                },
+                "expected_commit_artifacts": ["inputs/POTCAR", "results/split.json"],
+                "base_commit_snapshot": {"inherited_from_parents": ["docs/problem_statement.md"]},
+                "verification_assertions": {},
+            },
+            {
+                "commit_id": "C2",
+                "parent_commits": ["C1"],
+                "difficulty_and_compute": {
+                    "self_compute_tier": "T0_CPU_SECONDS",
+                    "cumulative_compute_tier_from_C0": "T0_CPU_SECONDS",
+                },
+                "expected_commit_artifacts": ["results/eval.json"],
+                "base_commit_snapshot": {"inherited_from_parents": ["results/split_info.json"]},
+                "verification_assertions": {},
+            },
+        ],
+        "side_branch_debugging_cases": [],
+    }
+    audit = audit_dag(bad_dag)
+    assert audit["all_passed"] is False
+    assert audit["restricted_artifacts"] == ["C1:inputs/POTCAR"]
+    assert audit["missing_inherited_artifacts"] == ["C2:results/split_info.json"]

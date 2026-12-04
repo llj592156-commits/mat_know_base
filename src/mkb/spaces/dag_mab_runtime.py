@@ -58,7 +58,9 @@ def _reject_constant(value):
 def _load_json(filename):
     path = _artifact(_workspace(), filename)
     data = json.loads(path.read_text(encoding="utf-8"), parse_constant=_reject_constant)
-    assert isinstance(data, dict), f"{filename} must contain a JSON object"
+    assert isinstance(data, (dict, list)) and len(data) > 0, (
+        f"{filename} must contain a non-empty JSON object or array"
+    )
     return data
 
 
@@ -86,7 +88,13 @@ def _assert_finite(value, location):
 def check_json_schema_and_finiteness(artifacts):
     for filename, (keys, record_keys) in artifacts.items():
         data = _load_json(filename)
-        assert not (missing := set(keys) - data.keys()), f"{filename} missing {sorted(missing)}"
+        if isinstance(data, dict):
+            assert not (missing := set(keys) - data.keys()), f"{filename} missing {sorted(missing)}"
+        elif keys:
+            dicts = [item for item in data if isinstance(item, dict)]
+            assert dicts, f"{filename} array must contain JSON object records"
+            present = set().union(*(item.keys() for item in dicts))
+            assert not (missing := set(keys) - present), f"{filename} missing {sorted(missing)}"
         if record_keys:
             records = [record for record in _objects(data) if record.keys() & set(record_keys)]
             assert records, f"{filename} has no records with {record_keys}"

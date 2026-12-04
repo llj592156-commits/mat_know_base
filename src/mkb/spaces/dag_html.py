@@ -81,12 +81,56 @@ def audit_dag(data: dict[str, Any]) -> dict[str, Any]:
         f for f in c0_files if any(ext in str(f).lower() for ext in phantom_exts)
     ]
 
+    # Check proprietary/non-redistributable artifacts (e.g. VASP POTCAR)
+    restricted_artifacts: list[str] = []
+    commit_artifacts: dict[str, set[str]] = {"C0": {str(f).strip() for f in c0_files}}
+    for c in commits:
+        cid = c.get("commit_id", "?")
+        arts = [str(a).strip() for a in (c.get("expected_commit_artifacts") or []) if str(a).strip()]
+        commit_artifacts[cid] = set(arts)
+        for art in arts:
+            base = Path(art.split()[0]).name.lower()
+            if base == "potcar":
+                restricted_artifacts.append(f"{cid}:{art}")
+
+    # Check cross-commit inherited_from_parents path consistency
+    missing_inherited_artifacts: list[str] = []
+    for c in commits:
+        cid = c.get("commit_id", "?")
+        parents = list(c.get("parent_commits") or [])
+        allowed_files: set[str] = set(commit_artifacts.get("C0", set()))
+        for p in parents:
+            allowed_files |= commit_artifacts.get(p, set())
+        inherited = ((c.get("base_commit_snapshot") or {}).get("inherited_from_parents") or [])
+        for raw_item in inherited:
+            item = str(raw_item).strip()
+            if not item or " " in item or "*" in item or "<" in item or "{" in item or item.endswith("/"):
+                continue
+            if ("/" in item or "." in item) and item not in allowed_files:
+                # Also allow directory-prefix match if parent declares a file inside or vice versa
+                if not any(a.rstrip("/") == item.rstrip("/") or a.startswith(item.rstrip("/") + "/") for a in allowed_files):
+                    missing_inherited_artifacts.append(f"{cid}:{item}")
+
+    # Check debug branch parent & tier validity
+    invalid_debug_cases: list[str] = []
+    for dbg in debugs:
+        bname = dbg.get("branch_name", "?")
+        parent = dbg.get("branched_from_commit")
+        tier = dbg.get("self_compute_tier")
+        if parent not in ids:
+            invalid_debug_cases.append(f"{bname}:missing_parent={parent}")
+        if tier not in VALID_TIERS:
+            invalid_debug_cases.append(f"{bname}:invalid_tier={tier}")
+
     return {
         "is_acyclic": is_acyclic,
         "missing_parents": missing_parents,
         "invalid_tiers": invalid_tiers,
         "tbd_hits": tbd_hits,
         "phantom_c0_files": phantom_files,
+        "restricted_artifacts": restricted_artifacts,
+        "missing_inherited_artifacts": missing_inherited_artifacts,
+        "invalid_debug_cases": invalid_debug_cases,
         "commit_count": len(commits),
         "debug_count": len(debugs),
         "all_passed": (
@@ -95,6 +139,9 @@ def audit_dag(data: dict[str, Any]) -> dict[str, Any]:
             and not invalid_tiers
             and not tbd_hits
             and not phantom_files
+            and not restricted_artifacts
+            and not missing_inherited_artifacts
+            and not invalid_debug_cases
             and len(commits) > 0
         ),
     }
